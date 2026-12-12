@@ -398,6 +398,7 @@ namespace Clipper
                 e.Graphics.FillEllipse(brush, Theme.P(24), Theme.P(32), Theme.P(14), Theme.P(14));
             Theme.Write(e.Graphics, "Clipper", 15, Color.White, new RectangleF(Theme.P(46), Theme.P(22), Width, Theme.P(34)), StringAlignment.Near, FontStyle.Bold);
             Theme.Gradient(e.Graphics, new RectangleF(Theme.P(14), Theme.P(94) + slide.Value * Theme.P(52), Width - Theme.P(28), Theme.P(42)), Theme.P(12), 0);
+            Theme.Write(e.Graphics, "Version " + Program.Version, 8.5f, Theme.Muted, new RectangleF(Theme.P(20), Height - Theme.P(40), Width, Theme.P(24)));
             for (int i = 0; i < items.Length; i++)
                 Theme.Write(e.Graphics, items[i], 11, i == over || i == selected ? Color.White : Theme.Muted, new RectangleF(Theme.P(32), Theme.P(94 + i * 52), Width, Theme.P(42)));
         }
@@ -600,6 +601,7 @@ namespace Clipper
             BackColor = Theme.Surface;
             Size = new Size(Theme.P(360), Theme.P(70));
             Opacity = 0;
+            Location = new Point(Screen.PrimaryScreen.WorkingArea.Right, Screen.PrimaryScreen.WorkingArea.Bottom - Height - Theme.P(16));
             show = new Anim(Place, 0.18f);
             timer.Tick += (s, e) =>
             {
@@ -644,11 +646,14 @@ namespace Clipper
         {
             if (current != null && !current.IsDisposed)
                 current.Close();
-            current = new Toast(text);
-            current.Place();
-            current.Show();
-            current.show.To(1);
-            current.timer.Start();
+            try
+            {
+                current = new Toast(text);
+                current.Show();
+                current.show.To(1);
+                current.timer.Start();
+            }
+            catch (Exception error) { global::Clipper.Log.Add("Popup failed: " + error.Message); }
         }
 
         protected override void Dispose(bool disposing)

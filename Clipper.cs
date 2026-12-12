@@ -617,7 +617,7 @@ namespace Clipper
                 {
                     if (int.Parse(client.DownloadString(Program.Source + "version.txt?t=" + DateTime.Now.Ticks).Trim()) <= Program.Version)
                     {
-                        MessageBox.Show("You have the latest version.", "Clipper");
+                        MessageBox.Show("You have version " + Program.Version + ", the newest one GitHub is offering.", "Clipper");
                         return;
                     }
                     if (MessageBox.Show("A new version is ready. Update and restart now? Unsaved footage will be cleared.", "Clipper", MessageBoxButtons.YesNo) != DialogResult.Yes)
@@ -644,7 +644,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 3;
+        public const int Version = 4;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 
