@@ -1,0 +1,1014 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace Clipper
+{
+    static class Theme
+    {
+        public static Color Back = Color.FromArgb(14, 14, 20);
+        public static Color Surface = Color.FromArgb(24, 24, 34);
+        public static Color Raised = Color.FromArgb(38, 38, 52);
+        public static Color Accent = Color.FromArgb(236, 64, 88);
+        public static Color Warm = Color.FromArgb(255, 132, 86);
+        public static Color Muted = Color.FromArgb(146, 146, 168);
+        public static Color Good = Color.FromArgb(82, 224, 148);
+
+        static float scale;
+
+        public static int P(float value)
+        {
+            if (scale == 0)
+                using (Graphics graphics = Graphics.FromHwnd(IntPtr.Zero))
+                    scale = graphics.DpiX / 96f;
+            return (int)Math.Round(value * scale);
+        }
+
+        public static Color Mix(Color from, Color to, float amount)
+        {
+            amount = Math.Max(0, Math.Min(1, amount));
+            return Color.FromArgb((int)(from.A + (to.A - from.A) * amount), (int)(from.R + (to.R - from.R) * amount), (int)(from.G + (to.G - from.G) * amount), (int)(from.B + (to.B - from.B) * amount));
+        }
+
+        public static GraphicsPath Round(RectangleF area, float radius)
+        {
+            GraphicsPath path = new GraphicsPath();
+            float size = Math.Max(1, Math.Min(radius * 2, Math.Min(area.Width, area.Height)));
+            path.AddArc(area.X, area.Y, size, size, 180, 90);
+            path.AddArc(area.Right - size, area.Y, size, size, 270, 90);
+            path.AddArc(area.Right - size, area.Bottom - size, size, size, 0, 90);
+            path.AddArc(area.X, area.Bottom - size, size, size, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        public static void Fill(Graphics graphics, RectangleF area, float radius, Color color)
+        {
+            using (var path = Round(area, radius))
+            using (var brush = new SolidBrush(color))
+                graphics.FillPath(brush, path);
+        }
+
+        public static void Gradient(Graphics graphics, RectangleF area, float radius, float light)
+        {
+            if (area.Width < 1 || area.Height < 1)
+                return;
+            using (var path = Round(area, radius))
+            using (var brush = new LinearGradientBrush(new RectangleF(area.X - 1, area.Y, area.Width + 2, area.Height), Mix(Accent, Color.White, light), Mix(Warm, Color.White, light), 0f))
+                graphics.FillPath(brush, path);
+        }
+
+        public static void Write(Graphics graphics, string text, float size, Color color, RectangleF area, StringAlignment align = StringAlignment.Near, FontStyle style = FontStyle.Regular)
+        {
+            using (var font = new Font("Segoe UI", size, style))
+            using (var brush = new SolidBrush(color))
+            using (var format = new StringFormat { Alignment = align, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+                graphics.DrawString(text, font, brush, area, format);
+        }
+
+        [DllImport("dwmapi.dll")]
+        static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+        static extern int SetWindowTheme(IntPtr window, string name, string list);
+
+        public static void Dark(Control control)
+        {
+            control.HandleCreated += (s, e) =>
+            {
+                try
+                {
+                    int on = 1;
+                    if (control is Form)
+                        DwmSetWindowAttribute(control.Handle, 20, ref on, 4);
+                    else
+                        SetWindowTheme(control.Handle, "DarkMode_Explorer", null);
+                }
+                catch (DllNotFoundException) { }
+                catch (EntryPointNotFoundException) { }
+            };
+        }
+    }
+
+    class Anim
+    {
+        static List<Anim> running = new List<Anim>();
+        static System.Windows.Forms.Timer timer;
+
+        public float Value, Target;
+        Action changed;
+        float speed;
+
+        public Anim(Action changed, float speed = 0.22f)
+        {
+            this.changed = changed;
+            this.speed = speed;
+        }
+
+        public void To(float target)
+        {
+            Target = target;
+            if (timer == null)
+            {
+                timer = new System.Windows.Forms.Timer { Interval = 15 };
+                timer.Tick += (s, e) =>
+                {
+                    foreach (Anim anim in running.ToArray())
+                    {
+                        anim.Value += (anim.Target - anim.Value) * anim.speed;
+                        if (Math.Abs(anim.Target - anim.Value) < 0.004f)
+                        {
+                            anim.Value = anim.Target;
+                            running.Remove(anim);
+                        }
+                        anim.changed();
+                    }
+                    if (running.Count == 0)
+                        timer.Stop();
+                };
+            }
+            if (!running.Contains(this))
+                running.Add(this);
+            timer.Start();
+        }
+    }
+
+    class Smooth : Control
+    {
+        protected Anim hover;
+
+        public Smooth()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            hover = new Anim(Invalidate);
+            BackColor = Theme.Back;
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            hover.To(1);
+            base.OnMouseEnter(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            hover.To(0);
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            e.Graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            base.OnPaint(e);
+        }
+    }
+
+    class Pill : Smooth
+    {
+        public bool Primary;
+        Anim press;
+
+        public Pill(string text, int width, Action click)
+        {
+            Text = text;
+            Size = new Size(Theme.P(width), Theme.P(40));
+            Margin = new Padding(0, 0, Theme.P(10), 0);
+            Cursor = Cursors.Hand;
+            press = new Anim(Invalidate, 0.4f);
+            Click += (s, e) => click();
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            press.To(1);
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            press.To(0);
+            base.OnMouseUp(e);
+        }
+
+        protected override void OnTextChanged(EventArgs e)
+        {
+            Invalidate();
+            base.OnTextChanged(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            RectangleF area = new RectangleF(0, 0, Width - 1, Height - 1);
+            area.Inflate(-press.Value * Theme.P(3), -press.Value * Theme.P(2));
+            if (Primary)
+                Theme.Gradient(e.Graphics, area, Theme.P(12), hover.Value * 0.18f);
+            else
+                Theme.Fill(e.Graphics, area, Theme.P(12), Theme.Mix(Theme.Raised, Color.FromArgb(62, 62, 84), hover.Value));
+            Theme.Write(e.Graphics, Text, 10, Color.White, area, StringAlignment.Center, FontStyle.Bold);
+        }
+    }
+
+    class Toggle : Smooth
+    {
+        Anim knob;
+        bool value;
+
+        public Toggle(bool start)
+        {
+            Size = new Size(Theme.P(48), Theme.P(26));
+            Cursor = Cursors.Hand;
+            BackColor = Theme.Surface;
+            knob = new Anim(Invalidate);
+            value = start;
+            knob.Value = knob.Target = start ? 1 : 0;
+        }
+
+        public bool Checked { get { return value; } }
+
+        protected override void OnClick(EventArgs e)
+        {
+            value = !value;
+            knob.To(value ? 1 : 0);
+            base.OnClick(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Theme.Fill(e.Graphics, new RectangleF(0, 0, Width - 1, Height - 1), Height / 2f, Theme.Mix(Theme.Raised, Theme.Accent, knob.Value));
+            float size = Height - Theme.P(8) + hover.Value * Theme.P(2);
+            using (var brush = new SolidBrush(Color.White))
+                e.Graphics.FillEllipse(brush, Theme.P(4) - hover.Value * Theme.P(1) + knob.Value * (Width - Height), (Height - 1 - size) / 2f, size, size);
+        }
+    }
+
+    class Segments : Smooth
+    {
+        string[] items;
+        Anim slide;
+        public int Index;
+
+        public Segments(string[] items, int index)
+        {
+            this.items = items;
+            Index = Math.Max(0, Math.Min(index, items.Length - 1));
+            Size = new Size(Theme.P(300), Theme.P(34));
+            Cursor = Cursors.Hand;
+            BackColor = Theme.Surface;
+            slide = new Anim(Invalidate);
+            slide.Value = slide.Target = Index;
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            Index = Math.Max(0, Math.Min(items.Length - 1, e.X * items.Length / Width));
+            slide.To(Index);
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            float width = (Width - 1f) / items.Length;
+            Theme.Fill(e.Graphics, new RectangleF(0, 0, Width - 1, Height - 1), Theme.P(10), Theme.Raised);
+            Theme.Gradient(e.Graphics, new RectangleF(slide.Value * width + Theme.P(3), Theme.P(3), width - Theme.P(6), Height - Theme.P(7)), Theme.P(8), 0);
+            for (int i = 0; i < items.Length; i++)
+                Theme.Write(e.Graphics, items[i], 9.5f, Theme.Mix(Color.White, Theme.Muted, Math.Abs(slide.Value - i)), new RectangleF(i * width, 0, width, Height), StringAlignment.Center);
+        }
+    }
+
+    class Slider : Smooth
+    {
+        int minimum, maximum, step;
+        string unit;
+        public int Value;
+
+        public Slider(int value, int minimum, int maximum, int step, string unit)
+        {
+            this.minimum = minimum;
+            this.maximum = maximum;
+            this.step = step;
+            this.unit = unit;
+            Value = Math.Max(minimum, Math.Min(value, maximum));
+            Size = new Size(Theme.P(300), Theme.P(34));
+            Cursor = Cursors.Hand;
+            BackColor = Theme.Surface;
+        }
+
+        int Track { get { return Width - Theme.P(90); } }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            Move(e.X);
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+                Move(e.X);
+            base.OnMouseMove(e);
+        }
+
+        new void Move(int x)
+        {
+            float amount = Math.Max(0, Math.Min(1, (x - Theme.P(10)) / (float)(Track - Theme.P(20))));
+            Value = Math.Max(minimum, Math.Min(maximum, (int)Math.Round((minimum + amount * (maximum - minimum)) / step) * step));
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            float x = Theme.P(10) + (Value - minimum) / (float)(maximum - minimum) * (Track - Theme.P(20));
+            float middle = Height / 2f;
+            Theme.Fill(e.Graphics, new RectangleF(Theme.P(4), middle - Theme.P(3), Track - Theme.P(8), Theme.P(6)), Theme.P(3), Theme.Raised);
+            Theme.Gradient(e.Graphics, new RectangleF(Theme.P(4), middle - Theme.P(3), x - Theme.P(4), Theme.P(6)), Theme.P(3), 0);
+            float size = Theme.P(14) + hover.Value * Theme.P(5);
+            using (var brush = new SolidBrush(Color.White))
+                e.Graphics.FillEllipse(brush, x - size / 2, middle - size / 2, size, size);
+            Theme.Write(e.Graphics, Value + unit, 9.5f, Color.White, new RectangleF(Track, 0, Width - Track, Height), StringAlignment.Far);
+        }
+    }
+
+    class Nav : Smooth
+    {
+        string[] items = { "Home", "Library", "Settings" };
+        Anim slide;
+        int over = -1;
+        int selected;
+        public Action<int> Picked;
+
+        public Nav()
+        {
+            slide = new Anim(Invalidate);
+            BackColor = Theme.Surface;
+            Cursor = Cursors.Hand;
+        }
+
+        public void Select(int index)
+        {
+            selected = index;
+            slide.To(index);
+        }
+
+        int Hit(int y)
+        {
+            int index = (y - Theme.P(90)) / Theme.P(52);
+            return y >= Theme.P(90) && index < items.Length ? index : -1;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            if (over != Hit(e.Y))
+            {
+                over = Hit(e.Y);
+                Invalidate();
+            }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            over = -1;
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (Hit(e.Y) >= 0)
+                Picked(Hit(e.Y));
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            using (var brush = new SolidBrush(Theme.Accent))
+                e.Graphics.FillEllipse(brush, Theme.P(24), Theme.P(32), Theme.P(14), Theme.P(14));
+            Theme.Write(e.Graphics, "Clipper", 15, Color.White, new RectangleF(Theme.P(46), Theme.P(22), Width, Theme.P(34)), StringAlignment.Near, FontStyle.Bold);
+            Theme.Gradient(e.Graphics, new RectangleF(Theme.P(14), Theme.P(94) + slide.Value * Theme.P(52), Width - Theme.P(28), Theme.P(42)), Theme.P(12), 0);
+            for (int i = 0; i < items.Length; i++)
+                Theme.Write(e.Graphics, items[i], 11, i == over || i == selected ? Color.White : Theme.Muted, new RectangleF(Theme.P(32), Theme.P(94 + i * 52), Width, Theme.P(42)));
+        }
+    }
+
+    class StatusCard : Smooth
+    {
+        System.Windows.Forms.Timer pulse = new System.Windows.Forms.Timer { Interval = 33 };
+        Stopwatch clock = Stopwatch.StartNew();
+        Anim fill;
+        string state = "Starting...";
+        string detail = "";
+
+        public StatusCard()
+        {
+            fill = new Anim(Invalidate, 0.1f);
+            pulse.Tick += (s, e) => Invalidate(new Rectangle(0, 0, Theme.P(110), Theme.P(100)));
+        }
+
+        public void Set(string newState, string newDetail, float ratio)
+        {
+            if (fill.Target != ratio)
+                fill.To(ratio);
+            if (state == newState && detail == newDetail)
+                return;
+            state = newState;
+            detail = newDetail;
+            Invalidate();
+        }
+
+        public bool Pulsing { set { pulse.Enabled = value; } }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Color color = state == "Recording" ? Theme.Good : state == "Recording failed" ? Theme.Accent : Color.FromArgb(255, 200, 80);
+            Theme.Fill(e.Graphics, new RectangleF(0, 0, Width - 1, Height - 1), Theme.P(18), Theme.Surface);
+            float wave = state == "Recording" ? clock.ElapsedMilliseconds % 1600 / 1600f : 1;
+            using (var ring = new SolidBrush(Color.FromArgb((int)(110 * (1 - wave)), color)))
+                e.Graphics.FillEllipse(ring, Theme.P(50) - Theme.P(10 + 20 * wave), Theme.P(52) - Theme.P(10 + 20 * wave), Theme.P(20 + 40 * wave), Theme.P(20 + 40 * wave));
+            using (var dot = new SolidBrush(color))
+                e.Graphics.FillEllipse(dot, Theme.P(40), Theme.P(42), Theme.P(20), Theme.P(20));
+            Theme.Write(e.Graphics, state, 22, Color.White, new RectangleF(Theme.P(90), Theme.P(20), Width - Theme.P(110), Theme.P(44)), StringAlignment.Near, FontStyle.Bold);
+            Theme.Write(e.Graphics, detail, 10, Theme.Muted, new RectangleF(Theme.P(92), Theme.P(64), Width - Theme.P(110), Theme.P(24)));
+            Theme.Fill(e.Graphics, new RectangleF(Theme.P(30), Height - Theme.P(30), Width - Theme.P(60), Theme.P(8)), Theme.P(4), Theme.Raised);
+            if (fill.Value > 0.01f)
+                Theme.Gradient(e.Graphics, new RectangleF(Theme.P(30), Height - Theme.P(30), (Width - Theme.P(60)) * fill.Value, Theme.P(8)), Theme.P(4), 0);
+        }
+    }
+
+    class ClipItem
+    {
+        public string Path, Name, Info;
+        public Image Thumb;
+        public Anim Hover;
+    }
+
+    class Gallery : Smooth
+    {
+        public List<ClipItem> Items = new List<ClipItem>();
+        public ClipItem Selected;
+        public Action Activated;
+        Anim scroll, enter;
+        ClipItem over;
+
+        public Gallery()
+        {
+            scroll = new Anim(Invalidate);
+            enter = new Anim(Invalidate, 0.14f);
+            SetStyle(ControlStyles.Selectable, true);
+        }
+
+        public void Reset()
+        {
+            foreach (ClipItem item in Items)
+                if (item.Thumb != null)
+                    item.Thumb.Dispose();
+            Items.Clear();
+            Selected = over = null;
+            scroll.Value = scroll.Target = 0;
+            enter.Value = 0;
+            enter.To(1);
+        }
+
+        int Columns { get { return Math.Max(1, Width / Theme.P(230)); } }
+
+        RectangleF Area(int index)
+        {
+            float width = (Width - Theme.P(14) * (Columns - 1f)) / Columns;
+            float height = width * 9 / 16 + Theme.P(58);
+            return new RectangleF(index % Columns * (width + Theme.P(14)), index / Columns * (height + Theme.P(14)) - scroll.Value + Theme.P(4), width, height);
+        }
+
+        ClipItem Hit(Point point)
+        {
+            return Items.Where((item, i) => Area(i).Contains(point)).FirstOrDefault();
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            if (Items.Count > 0)
+                scroll.To(Math.Max(0, Math.Min(scroll.Target - e.Delta, Area(Items.Count - 1).Bottom + scroll.Value - Height + Theme.P(8))));
+            base.OnMouseWheel(e);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            ClipItem hit = Hit(e.Location);
+            if (hit != over)
+            {
+                if (over != null)
+                    over.Hover.To(0);
+                if (hit != null)
+                    hit.Hover.To(1);
+                over = hit;
+                Cursor = hit == null ? Cursors.Default : Cursors.Hand;
+            }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            if (over != null)
+                over.Hover.To(0);
+            over = null;
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            Focus();
+            Selected = Hit(e.Location);
+            Invalidate();
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseDoubleClick(MouseEventArgs e)
+        {
+            if (Selected != null)
+                Activated();
+            base.OnMouseDoubleClick(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            if (Items.Count == 0)
+                Theme.Write(e.Graphics, "No clips yet. Press your hotkey to save one.", 11, Theme.Muted, ClientRectangle, StringAlignment.Center);
+            for (int i = 0; i < Items.Count; i++)
+            {
+                ClipItem item = Items[i];
+                RectangleF card = Area(i);
+                card.Offset(0, (1 - enter.Value) * Theme.P(20 + Math.Min(i, 12) * 14) - item.Hover.Value * Theme.P(4));
+                if (card.Bottom < 0 || card.Top > Height)
+                    continue;
+                Theme.Fill(e.Graphics, card, Theme.P(14), Theme.Mix(Theme.Surface, Theme.Raised, item.Hover.Value));
+                RectangleF picture = new RectangleF(card.X + Theme.P(8), card.Y + Theme.P(8), card.Width - Theme.P(16), (card.Width - Theme.P(16)) * 9 / 16);
+                using (var path = Theme.Round(picture, Theme.P(10)))
+                {
+                    var saved = e.Graphics.Save();
+                    e.Graphics.SetClip(path);
+                    e.Graphics.FillRectangle(Brushes.Black, picture);
+                    if (item.Thumb != null)
+                        e.Graphics.DrawImage(item.Thumb, picture);
+                    e.Graphics.Restore(saved);
+                }
+                if (item.Hover.Value > 0.02f)
+                {
+                    float x = picture.X + picture.Width / 2, y = picture.Y + picture.Height / 2;
+                    using (var circle = new SolidBrush(Color.FromArgb((int)(190 * item.Hover.Value), 0, 0, 0)))
+                        e.Graphics.FillEllipse(circle, x - Theme.P(22), y - Theme.P(22), Theme.P(44), Theme.P(44));
+                    using (var play = new SolidBrush(Color.FromArgb((int)(255 * item.Hover.Value), Color.White)))
+                        e.Graphics.FillPolygon(play, new[] { new PointF(x - Theme.P(6), y - Theme.P(10)), new PointF(x + Theme.P(11), y), new PointF(x - Theme.P(6), y + Theme.P(10)) });
+                }
+                Theme.Write(e.Graphics, item.Name, 9.5f, Color.White, new RectangleF(card.X + Theme.P(8), picture.Bottom + Theme.P(4), card.Width - Theme.P(16), Theme.P(22)));
+                Theme.Write(e.Graphics, item.Info, 8.5f, Theme.Muted, new RectangleF(card.X + Theme.P(8), picture.Bottom + Theme.P(24), card.Width - Theme.P(16), Theme.P(20)));
+                if (item == Selected)
+                    using (var path = Theme.Round(card, Theme.P(14)))
+                    using (var pen = new Pen(Theme.Accent, Theme.P(2)))
+                        e.Graphics.DrawPath(pen, path);
+            }
+        }
+    }
+
+    class Toast : Form
+    {
+        static Toast current;
+        System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 2600 };
+        Anim show;
+        string message;
+
+        Toast(string text)
+        {
+            message = text;
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            ShowInTaskbar = false;
+            TopMost = true;
+            DoubleBuffered = true;
+            BackColor = Theme.Surface;
+            Size = new Size(Theme.P(360), Theme.P(70));
+            Opacity = 0;
+            show = new Anim(Place, 0.18f);
+            timer.Tick += (s, e) =>
+            {
+                timer.Stop();
+                show.To(0);
+            };
+        }
+
+        void Place()
+        {
+            if (IsDisposed)
+                return;
+            Rectangle area = Screen.PrimaryScreen.WorkingArea;
+            Location = new Point(area.Right - (int)(show.Value * (Width + Theme.P(16))), area.Bottom - Height - Theme.P(16));
+            Opacity = show.Value;
+            if (show.Value == 0 && show.Target == 0)
+                Close();
+        }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams parameters = base.CreateParams;
+                parameters.ExStyle |= 0x08000080;
+                return parameters;
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            e.Graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            Theme.Gradient(e.Graphics, new RectangleF(0, 0, Theme.P(6), Height), 0, 0);
+            Theme.Write(e.Graphics, "Clipper", 10, Color.White, new RectangleF(Theme.P(20), Theme.P(10), Width - Theme.P(30), Theme.P(24)), StringAlignment.Near, FontStyle.Bold);
+            Theme.Write(e.Graphics, message, 9, Theme.Muted, new RectangleF(Theme.P(20), Theme.P(34), Width - Theme.P(30), Theme.P(24)));
+        }
+
+        public static void Pop(string text)
+        {
+            if (current != null && !current.IsDisposed)
+                current.Close();
+            current = new Toast(text);
+            current.Place();
+            current.Show();
+            current.show.To(1);
+            current.timer.Start();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                timer.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
+    static class Chiptune
+    {
+        static System.Media.SoundPlayer player;
+
+        public static void Play(bool success)
+        {
+            int[] notes = success ? new[] { 988, 1319, 1976 } : new[] { 330, 220 };
+            MemoryStream stream = new MemoryStream();
+            BinaryWriter writer = new BinaryWriter(stream);
+            int total = notes.Length * 1764;
+            writer.Write("RIFF".ToCharArray());
+            writer.Write(36 + total * 2);
+            writer.Write("WAVEfmt ".ToCharArray());
+            writer.Write(16);
+            writer.Write((short)1);
+            writer.Write((short)1);
+            writer.Write(22050);
+            writer.Write(44100);
+            writer.Write((short)2);
+            writer.Write((short)16);
+            writer.Write("data".ToCharArray());
+            writer.Write(total * 2);
+            for (int i = 0; i < total; i++)
+                writer.Write((short)((i * notes[i / 1764] * 2 / 22050 % 2 == 0 ? 3500 : -3500) * (1 - i % 1764 / 2400f)));
+            stream.Position = 0;
+            player = new System.Media.SoundPlayer(stream);
+            player.Play();
+        }
+    }
+
+    public class MainForm : Form
+    {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct FileOperation
+        {
+            public IntPtr Window;
+            public uint Function;
+            public string From, To;
+            public ushort Flags;
+            public bool Aborted;
+            public IntPtr Mappings;
+            public string Title;
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        static extern int SHFileOperation(ref FileOperation operation);
+
+        public Action Clip = delegate { };
+        public Action Toggle = delegate { };
+        public Action Apply = delegate { };
+        public Action Quit = delegate { };
+        public Action Upgrade = delegate { };
+
+        Settings settings;
+        Nav nav = new Nav();
+        Panel host = new Panel();
+        List<Panel> pages = new List<Panel>();
+        StatusCard card = new StatusCard();
+        Pill toggle;
+        TextBox log = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None, BackColor = Theme.Surface, ForeColor = Theme.Muted };
+        Gallery gallery = new Gallery();
+        Anim slide;
+        int page;
+        int version = -1;
+        int generation;
+
+        public MainForm(Settings current)
+        {
+            settings = current;
+            Text = "Clipper";
+            Font = new Font("Segoe UI", 10);
+            BackColor = Theme.Back;
+            ForeColor = Color.White;
+            ClientSize = new Size(Theme.P(980), Theme.P(680));
+            MinimumSize = new Size(Theme.P(820), Theme.P(560));
+            StartPosition = FormStartPosition.CenterScreen;
+            Theme.Dark(this);
+            Theme.Dark(log);
+            slide = new Anim(Place);
+
+            nav.Dock = DockStyle.Left;
+            nav.Width = Theme.P(180);
+            nav.Picked = Open;
+            host.Dock = DockStyle.Fill;
+            host.Resize += (s, e) => Place();
+            Controls.Add(host);
+            Controls.Add(nav);
+
+            pages.Add(Home());
+            pages.Add(Library());
+            pages.Add(Options());
+            foreach (Panel panel in pages)
+            {
+                panel.Visible = false;
+                host.Controls.Add(panel);
+            }
+            VisibleChanged += (s, e) => card.Pulsing = Visible && page == 0;
+            Open(0);
+        }
+
+        void Place()
+        {
+            if (page < pages.Count)
+                pages[page].Bounds = new Rectangle(Theme.P(24), Theme.P(24) + (int)((1 - slide.Value) * Theme.P(26)), Math.Max(0, host.Width - Theme.P(48)), Math.Max(0, host.Height - Theme.P(48)));
+        }
+
+        public void Open(int index)
+        {
+            if (!pages[index].Visible)
+            {
+                page = index;
+                slide.Value = 0;
+                Place();
+                for (int i = 0; i < pages.Count; i++)
+                    pages[i].Visible = i == index;
+                slide.To(1);
+                nav.Select(index);
+                card.Pulsing = Visible && index == 0;
+            }
+            if (index == 1)
+                LoadClips();
+        }
+
+        static FlowLayoutPanel Row(params Control[] controls)
+        {
+            FlowLayoutPanel row = new FlowLayoutPanel { Dock = DockStyle.Top, Height = Theme.P(68), Padding = new Padding(0, Theme.P(14), 0, Theme.P(14)), WrapContents = false };
+            row.Controls.AddRange(controls);
+            return row;
+        }
+
+        Panel Home()
+        {
+            Panel panel = new Panel();
+            card.Dock = DockStyle.Top;
+            card.Height = Theme.P(140);
+            toggle = new Pill("Pause recording", 160, () => Toggle());
+            Panel frame = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(Theme.P(14)) };
+            log.Dock = DockStyle.Fill;
+            log.Font = new Font("Consolas", 9);
+            frame.Controls.Add(log);
+            panel.Controls.Add(frame);
+            panel.Controls.Add(Row(new Pill("Save clip", 130, () => Clip()) { Primary = true }, toggle, new Pill("Copy log", 110, () =>
+            {
+                if (global::Clipper.Log.Text().Length > 0)
+                    Clipboard.SetText(global::Clipper.Log.Text());
+            }), new Pill("Check for updates", 170, () => Upgrade())));
+            panel.Controls.Add(card);
+            return panel;
+        }
+
+        public void ShowStatus(string state, string info, bool active, float ratio)
+        {
+            card.Set(state, info, ratio);
+            string label = active ? "Pause recording" : "Start recording";
+            if (toggle.Text != label)
+                toggle.Text = label;
+            if (version != global::Clipper.Log.Version)
+            {
+                version = global::Clipper.Log.Version;
+                log.Text = global::Clipper.Log.Text();
+                log.SelectionStart = log.TextLength;
+                log.ScrollToCaret();
+            }
+        }
+
+        Panel Library()
+        {
+            Panel panel = new Panel();
+            gallery.Dock = DockStyle.Fill;
+            gallery.Activated = () => Selected(path => Process.Start(path));
+            panel.Controls.Add(gallery);
+            panel.Controls.Add(Row(
+                new Pill("Play", 90, () => Selected(path => Process.Start(path))) { Primary = true },
+                new Pill("Rename", 100, () => Selected(Rename)),
+                new Pill("Delete", 90, () => Selected(Recycle)),
+                new Pill("Show in folder", 140, () => Selected(path => Process.Start("explorer.exe", "/select,\"" + path + "\""))),
+                new Pill("Refresh", 100, LoadClips)));
+            return panel;
+        }
+
+        void Selected(Action<string> action)
+        {
+            if (gallery.Selected == null)
+                return;
+            try { action(gallery.Selected.Path); }
+            catch (Exception error) { MessageBox.Show(error.Message, "Clipper"); }
+        }
+
+        void Rename(string path)
+        {
+            using (var dialog = new Form { Text = "Rename clip", ClientSize = new Size(Theme.P(360), Theme.P(110)), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MaximizeBox = false, MinimizeBox = false, BackColor = Theme.Back })
+            {
+                Theme.Dark(dialog);
+                var name = new TextBox { Text = Path.GetFileNameWithoutExtension(path), Bounds = new Rectangle(Theme.P(14), Theme.P(16), Theme.P(332), Theme.P(26)), BackColor = Theme.Raised, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+                var accept = new Pill("Rename", 110, () => dialog.DialogResult = DialogResult.OK) { Primary = true, Location = new Point(Theme.P(236), Theme.P(58)) };
+                name.KeyDown += (s, e) =>
+                {
+                    if (e.KeyCode == Keys.Enter)
+                        dialog.DialogResult = DialogResult.OK;
+                };
+                dialog.Controls.Add(name);
+                dialog.Controls.Add(accept);
+                if (dialog.ShowDialog(this) != DialogResult.OK || name.Text.Trim().Length == 0)
+                    return;
+                if (name.Text.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                    throw new Exception("That name has characters Windows does not allow.");
+                File.Move(path, Path.Combine(Path.GetDirectoryName(path), name.Text.Trim() + ".mp4"));
+            }
+            LoadClips();
+        }
+
+        void Recycle(string path)
+        {
+            if (MessageBox.Show("Move " + Path.GetFileName(path) + " to the Recycle Bin?", "Clipper", MessageBoxButtons.YesNo) != DialogResult.Yes)
+                return;
+            FileOperation operation = new FileOperation { Window = Handle, Function = 3, From = path + "\0\0", Flags = 0x50 };
+            SHFileOperation(ref operation);
+            LoadClips();
+        }
+
+        public void LoadClips()
+        {
+            int current = ++generation;
+            gallery.Reset();
+            if (!Directory.Exists(settings.Folder))
+                return;
+            foreach (FileInfo file in new DirectoryInfo(settings.Folder).GetFiles("*.mp4").OrderByDescending(file => file.LastWriteTime))
+                gallery.Items.Add(new ClipItem { Path = file.FullName, Name = Path.GetFileNameWithoutExtension(file.Name), Info = file.LastWriteTime.ToString("d MMM, h:mm tt") + "  |  " + (file.Length / 1048576.0).ToString("0.0") + " MB", Hover = new Anim(gallery.Invalidate) });
+            ClipItem[] items = gallery.Items.ToArray();
+            ThreadPool.QueueUserWorkItem(state =>
+            {
+                string cache = Path.Combine(Settings.Root, "thumbs");
+                Directory.CreateDirectory(cache);
+                foreach (ClipItem item in items)
+                {
+                    if (current != generation)
+                        return;
+                    try
+                    {
+                        string thumb = Path.Combine(cache, item.Name + "-" + File.GetLastWriteTime(item.Path).Ticks + "-large.jpg");
+                        if (!File.Exists(thumb))
+                            Recorder.Run("-ss 0.5 -i \"" + item.Path + "\" -frames:v 1 -vf scale=384:216:force_original_aspect_ratio=decrease,pad=384:216:-1:-1 \"" + thumb + "\"", cache);
+                        Bitmap image;
+                        using (var source = Image.FromFile(thumb))
+                            image = new Bitmap(source);
+                        BeginInvoke((Action)(() =>
+                        {
+                            if (current != generation)
+                                return;
+                            item.Thumb = image;
+                            gallery.Invalidate();
+                        }));
+                    }
+                    catch (Exception error) { global::Clipper.Log.Add("Thumbnail failed: " + error.Message); }
+                }
+            });
+        }
+
+        Panel Options()
+        {
+            Panel panel = new Panel();
+            Panel list = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+            Theme.Dark(list);
+            int top = 0;
+            Action<string, Control> add = (label, control) =>
+            {
+                Smooth back = new Smooth();
+                back.Paint += (s, e) =>
+                {
+                    Theme.Fill(e.Graphics, new RectangleF(0, 0, back.Width - 1, back.Height - 1), Theme.P(12), Theme.Surface);
+                    Theme.Write(e.Graphics, label, 10, Color.White, new RectangleF(Theme.P(18), 0, Theme.P(230), back.Height));
+                };
+                back.SetBounds(0, top, Theme.P(560), Theme.P(50));
+                control.Location = new Point(back.Width - control.Width - Theme.P(18), (back.Height - control.Height) / 2);
+                back.Controls.Add(control);
+                list.Controls.Add(back);
+                top += Theme.P(58);
+            };
+            int[] heights = { 720, 1080, 1440, 0 };
+            int[] rates = { 30, 60, 120 };
+            Keys[] keys = { Keys.F1, Keys.F2, Keys.F3, Keys.F4, Keys.F5, Keys.F6, Keys.F7, Keys.F8, Keys.F9, Keys.F10, Keys.F11, Keys.Insert, Keys.Home, Keys.End, Keys.PageUp, Keys.PageDown, Keys.Pause, Keys.Scroll };
+            Keys chosen = settings.Hotkey;
+
+            var seconds = new Slider(settings.Seconds, 5, 600, 5, " s");
+            var height = new Segments(new[] { "720p", "1080p", "1440p", "Native" }, Array.IndexOf(heights, settings.Height));
+            var fps = new Segments(new[] { "30", "60", "120" }, Array.IndexOf(rates, settings.Fps));
+            var bitrate = new Slider(settings.Bitrate, 2, 100, 1, " Mbps");
+            var screen = new Segments(Enumerable.Range(0, Screen.AllScreens.Length).Select(i => i == 0 ? "Main" : "Screen " + i).ToArray(), settings.Screen);
+            var key = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = Theme.Raised, ForeColor = Color.White, Width = Theme.P(130) };
+            key.Items.AddRange(keys.Cast<object>().ToArray());
+            key.SelectedItem = chosen;
+            var audio = new Toggle(settings.Audio);
+            var delay = new Slider(settings.AudioDelay, -2000, 2000, 50, " ms");
+            var sound = new Toggle(settings.Sound);
+            var startup = new Toggle(settings.Startup);
+            var folder = new TextBox { Text = settings.Folder, Width = Theme.P(250), BackColor = Theme.Raised, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+
+            add("Clip length", seconds);
+            add("Resolution", height);
+            add("Frame rate", fps);
+            add("Video quality", bitrate);
+            add("Monitor", screen);
+            add("Clip hotkey", key);
+            add("Record desktop sound", audio);
+            add("Audio delay", delay);
+            add("Chiptune beep", sound);
+            add("Start with Windows", startup);
+            add("Save clips to", folder);
+
+            panel.Controls.Add(list);
+            FlowLayoutPanel actions = Row(new Pill("Apply settings", 160, () =>
+            {
+                try
+                {
+                    Directory.CreateDirectory(folder.Text);
+                    settings.Seconds = seconds.Value;
+                    settings.Height = heights[height.Index];
+                    settings.Fps = rates[fps.Index];
+                    settings.Bitrate = bitrate.Value;
+                    settings.Screen = screen.Index;
+                    settings.Hotkey = key.SelectedItem == null ? chosen : (Keys)key.SelectedItem;
+                    settings.Audio = audio.Checked;
+                    settings.AudioDelay = delay.Value;
+                    settings.Sound = sound.Checked;
+                    settings.Startup = startup.Checked;
+                    settings.Folder = folder.Text;
+                    settings.Save();
+                    Apply();
+                    Open(0);
+                }
+                catch (Exception error) { MessageBox.Show(error.Message, "Clipper"); }
+            }) { Primary = true }, new Pill("Change folder", 140, () =>
+            {
+                using (var dialog = new FolderBrowserDialog { SelectedPath = folder.Text })
+                    if (dialog.ShowDialog() == DialogResult.OK)
+                        folder.Text = dialog.SelectedPath;
+            }), new Pill("Test beep", 110, () => Chiptune.Play(true)));
+            actions.Dock = DockStyle.Bottom;
+            panel.Controls.Add(actions);
+            return panel;
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                Hide();
+            }
+            base.OnFormClosing(e);
+        }
+    }
+}

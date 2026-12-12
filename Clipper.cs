@@ -24,6 +24,7 @@ namespace Clipper
         public int AudioDelay = 0;
         public bool Audio = true;
         public bool Sound = true;
+        public bool Startup = true;
         public Keys Hotkey = Keys.F4;
         public string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Clips");
 
@@ -292,6 +293,11 @@ namespace Clipper
 
         public bool Active { get { return !stopped; } }
 
+        public float Ready
+        {
+            get { return stopped ? 0 : Math.Min(1f, Math.Max(0, Segments().Length - 1) / (float)settings.Seconds); }
+        }
+
         public string Status
         {
             get { return failed ? "Recording failed" : stopped ? "Paused" : latest != null && progress.ElapsedMilliseconds < 4000 ? "Recording" : "Starting..."; }
@@ -457,347 +463,6 @@ namespace Clipper
         }
     }
 
-    public class MainForm : Form
-    {
-        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-
-        static Color Back = Color.FromArgb(22, 22, 28);
-        static Color Surface = Color.FromArgb(36, 36, 46);
-        static Color Accent = Color.FromArgb(226, 62, 72);
-
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        struct FileOperation
-        {
-            public IntPtr Window;
-            public uint Function;
-            public string From, To;
-            public ushort Flags;
-            public bool Aborted;
-            public IntPtr Mappings;
-            public string Title;
-        }
-
-        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-        static extern int SHFileOperation(ref FileOperation operation);
-
-        public Action Clip = delegate { };
-        public Action Toggle = delegate { };
-        public Action Apply = delegate { };
-        public Action Quit = delegate { };
-        public Action Upgrade = delegate { };
-
-        Settings settings;
-        Label status = new Label { AutoSize = true };
-        Label detail = new Label { AutoSize = true, ForeColor = Color.Silver };
-        Button toggle;
-        TextBox log = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, BorderStyle = BorderStyle.None };
-        ListView library = new ListView { Dock = DockStyle.Fill, View = View.LargeIcon, LabelWrap = true, MultiSelect = false, BorderStyle = BorderStyle.None, HideSelection = false };
-        ImageList images = new ImageList { ImageSize = new Size(192, 108), ColorDepth = ColorDepth.Depth32Bit };
-        List<Panel> pages = new List<Panel>();
-        List<Button> tabs = new List<Button>();
-        int version = -1;
-        int generation;
-
-        static Button MakeButton(string text, EventHandler click)
-        {
-            Button button = new Button { Text = text, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = Surface, ForeColor = Color.White, Padding = new Padding(10, 4, 10, 4), Margin = new Padding(0, 0, 8, 8) };
-            button.FlatAppearance.BorderSize = 0;
-            button.Click += click;
-            return button;
-        }
-
-        static FlowLayoutPanel Row(params Control[] controls)
-        {
-            FlowLayoutPanel row = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 8, 0, 8) };
-            row.Controls.AddRange(controls);
-            return row;
-        }
-
-        public MainForm(Settings current)
-        {
-            settings = current;
-            SuspendLayout();
-            AutoScaleDimensions = new SizeF(96, 96);
-            AutoScaleMode = AutoScaleMode.Dpi;
-            Text = "Clipper";
-            Font = new Font("Segoe UI", 10);
-            BackColor = Back;
-            ForeColor = Color.White;
-            ClientSize = new Size(960, 600);
-            MinimumSize = new Size(760, 560);
-            StartPosition = FormStartPosition.CenterScreen;
-
-            Panel content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(20) };
-            FlowLayoutPanel sidebar = new FlowLayoutPanel { Dock = DockStyle.Left, Width = 160, FlowDirection = FlowDirection.TopDown, BackColor = Surface, Padding = new Padding(10) };
-            foreach (var entry in new[] { Tuple.Create("Home", Home()), Tuple.Create("Library", Library()), Tuple.Create("Settings", Options()) })
-            {
-                int index = pages.Count;
-                pages.Add(entry.Item2);
-                content.Controls.Add(entry.Item2);
-                tabs.Add(MakeButton(entry.Item1, (s, e) => Open(index)));
-                sidebar.Controls.Add(tabs[index]);
-            }
-            sidebar.Controls.Add(MakeButton("Quit", (s, e) => Quit()));
-            foreach (Button button in sidebar.Controls)
-            {
-                button.AutoSize = false;
-                button.Size = new Size(140, 40);
-            }
-            Controls.Add(content);
-            Controls.Add(sidebar);
-            Open(0);
-            ResumeLayout();
-        }
-
-        public void Open(int index)
-        {
-            for (int i = 0; i < pages.Count; i++)
-            {
-                pages[i].Visible = i == index;
-                tabs[i].BackColor = i == index ? Accent : Surface;
-            }
-            if (index == 1)
-                LoadClips();
-        }
-
-        Panel Home()
-        {
-            Panel page = new Panel { Dock = DockStyle.Fill };
-            status.Font = new Font("Segoe UI", 22, FontStyle.Bold);
-            toggle = MakeButton("Pause recording", (s, e) => Toggle());
-            Button clip = MakeButton("Save clip", (s, e) => Clip());
-            clip.BackColor = Accent;
-            log.BackColor = Surface;
-            log.ForeColor = Color.Gainsboro;
-            log.Font = new Font("Consolas", 9);
-            page.Controls.Add(log);
-            page.Controls.Add(Row(clip, toggle, MakeButton("Copy log", (s, e) =>
-            {
-                if (Log.Text().Length > 0)
-                    Clipboard.SetText(Log.Text());
-            }), MakeButton("Check for updates", (s, e) => Upgrade())));
-            page.Controls.Add(Row(detail));
-            page.Controls.Add(Row(status));
-            return page;
-        }
-
-        public void ShowStatus(string state, string info, bool active)
-        {
-            status.Text = state;
-            status.ForeColor = state == "Recording" ? Color.FromArgb(90, 210, 120) : state == "Recording failed" ? Accent : Color.Gold;
-            detail.Text = info;
-            toggle.Text = active ? "Pause recording" : "Start recording";
-            if (version != Log.Version)
-            {
-                version = Log.Version;
-                log.Text = Log.Text();
-                log.SelectionStart = log.TextLength;
-                log.ScrollToCaret();
-            }
-        }
-
-        Panel Library()
-        {
-            Panel page = new Panel { Dock = DockStyle.Fill };
-            library.BackColor = Surface;
-            library.ForeColor = Color.White;
-            library.LargeImageList = images;
-            library.ItemActivate += (s, e) => Selected(path => Process.Start(path));
-            page.Controls.Add(library);
-            page.Controls.Add(Row(
-                MakeButton("Play", (s, e) => Selected(path => Process.Start(path))),
-                MakeButton("Rename", (s, e) => Selected(Rename)),
-                MakeButton("Delete", (s, e) => Selected(Recycle)),
-                MakeButton("Show in folder", (s, e) => Selected(path => Process.Start("explorer.exe", "/select,\"" + path + "\""))),
-                MakeButton("Open folder", (s, e) =>
-                {
-                    Directory.CreateDirectory(settings.Folder);
-                    Process.Start(settings.Folder);
-                }),
-                MakeButton("Refresh", (s, e) => LoadClips())));
-            return page;
-        }
-
-        void Selected(Action<string> action)
-        {
-            if (library.SelectedItems.Count == 0)
-                return;
-            try { action((string)library.SelectedItems[0].Tag); }
-            catch (Exception error) { MessageBox.Show(error.Message, "Clipper"); }
-        }
-
-        void Rename(string path)
-        {
-            using (var dialog = new Form { Text = "Rename clip", ClientSize = new Size(360, 90), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MaximizeBox = false, MinimizeBox = false })
-            {
-                var name = new TextBox { Text = Path.GetFileNameWithoutExtension(path), Bounds = new Rectangle(12, 12, 336, 26) };
-                var accept = new Button { Text = "Rename", DialogResult = DialogResult.OK, Bounds = new Rectangle(248, 50, 100, 30) };
-                dialog.Controls.Add(name);
-                dialog.Controls.Add(accept);
-                dialog.AcceptButton = accept;
-                if (dialog.ShowDialog(this) != DialogResult.OK || name.Text.Trim().Length == 0)
-                    return;
-                if (name.Text.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-                    throw new Exception("That name has characters Windows does not allow.");
-                File.Move(path, Path.Combine(Path.GetDirectoryName(path), name.Text.Trim() + ".mp4"));
-            }
-            LoadClips();
-        }
-
-        void Recycle(string path)
-        {
-            if (MessageBox.Show("Move " + Path.GetFileName(path) + " to the Recycle Bin?", "Clipper", MessageBoxButtons.YesNo) != DialogResult.Yes)
-                return;
-            FileOperation operation = new FileOperation { Window = Handle, Function = 3, From = path + "\0\0", Flags = 0x50 };
-            SHFileOperation(ref operation);
-            LoadClips();
-        }
-
-        public void LoadClips()
-        {
-            int current = ++generation;
-            library.Items.Clear();
-            images.Images.Clear();
-            Bitmap blank = new Bitmap(192, 108);
-            using (Graphics graphics = Graphics.FromImage(blank))
-                graphics.Clear(Color.Black);
-            images.Images.Add(blank);
-            if (!Directory.Exists(settings.Folder))
-                return;
-            FileInfo[] files = new DirectoryInfo(settings.Folder).GetFiles("*.mp4").OrderByDescending(file => file.LastWriteTime).ToArray();
-            foreach (FileInfo file in files)
-                library.Items.Add(new ListViewItem(Path.GetFileNameWithoutExtension(file.Name) + " (" + (file.Length / 1048576.0).ToString("0.0") + " MB)", 0) { Tag = file.FullName });
-            ThreadPool.QueueUserWorkItem(state =>
-            {
-                string cache = Path.Combine(Settings.Root, "thumbs");
-                Directory.CreateDirectory(cache);
-                for (int i = 0; i < files.Length && current == generation; i++)
-                {
-                    string thumb = Path.Combine(cache, Path.GetFileNameWithoutExtension(files[i].Name) + "-" + files[i].LastWriteTime.Ticks + ".jpg");
-                    try
-                    {
-                        if (!File.Exists(thumb))
-                            Recorder.Run("-ss 0.5 -i \"" + files[i].FullName + "\" -frames:v 1 -vf scale=192:108:force_original_aspect_ratio=decrease,pad=192:108:-1:-1 \"" + thumb + "\"", cache);
-                        Bitmap image;
-                        using (var source = Image.FromFile(thumb))
-                            image = new Bitmap(source);
-                        int index = i;
-                        BeginInvoke((Action)(() =>
-                        {
-                            if (current != generation)
-                                return;
-                            images.Images.Add(image);
-                            library.Items[index].ImageIndex = images.Images.Count - 1;
-                        }));
-                    }
-                    catch (Exception error) { Log.Add("Thumbnail failed: " + error.Message); }
-                }
-            });
-        }
-
-        T Add<T>(TableLayoutPanel table, string label, T control) where T : Control
-        {
-            control.Width = 280;
-            control.Margin = new Padding(3, 4, 3, 4);
-            if (control is ComboBox || control is NumericUpDown || control is TextBox)
-            {
-                control.BackColor = Surface;
-                control.ForeColor = Color.White;
-            }
-            table.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left });
-            table.Controls.Add(control);
-            return control;
-        }
-
-        static ComboBox Choice(object[] items, int selected)
-        {
-            ComboBox box = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat };
-            box.Items.AddRange(items);
-            box.SelectedIndex = Math.Max(0, Math.Min(selected, items.Length - 1));
-            return box;
-        }
-
-        static NumericUpDown Number(int value, int minimum, int maximum)
-        {
-            return new NumericUpDown { Minimum = minimum, Maximum = maximum, Value = Math.Max(minimum, Math.Min(value, maximum)) };
-        }
-
-        Panel Options()
-        {
-            Panel page = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
-            TableLayoutPanel table = new TableLayoutPanel { ColumnCount = 2, AutoSize = true };
-            int[] heights = { 720, 1080, 1440, 0 };
-            Keys[] keys = { Keys.F1, Keys.F2, Keys.F3, Keys.F4, Keys.F5, Keys.F6, Keys.F7, Keys.F8, Keys.F9, Keys.F10, Keys.F11, Keys.Insert, Keys.Home, Keys.End, Keys.PageUp, Keys.PageDown, Keys.Pause, Keys.Scroll };
-
-            var seconds = Add(table, "Clip length (seconds)", Number(settings.Seconds, 5, 600));
-            var height = Add(table, "Resolution", Choice(new object[] { "720p", "1080p", "1440p", "Native" }, Array.IndexOf(heights, settings.Height)));
-            var fps = Add(table, "Frame rate", Choice(new object[] { 30, 60, 120 }, Array.IndexOf(new[] { 30, 60, 120 }, settings.Fps)));
-            var bitrate = Add(table, "Video bitrate (Mbps)", Number(settings.Bitrate, 2, 100));
-            var screen = Add(table, "Monitor (0 = main)", Choice(Enumerable.Range(0, Screen.AllScreens.Length).Cast<object>().ToArray(), settings.Screen));
-            var key = Add(table, "Clip hotkey", Choice(keys.Cast<object>().ToArray(), Array.IndexOf(keys, settings.Hotkey)));
-            var audio = Add(table, "Record desktop sound", new CheckBox { Checked = settings.Audio });
-            var delay = Add(table, "Audio delay (ms)", Number(settings.AudioDelay, -2000, 2000));
-            var sound = Add(table, "Beep when saved", new CheckBox { Checked = settings.Sound });
-            var startup = Add(table, "Start with Windows", new CheckBox());
-            var folder = Add(table, "Save clips to", new TextBox { Text = settings.Folder });
-
-            using (RegistryKey run = Registry.CurrentUser.OpenSubKey(RunKey))
-                startup.Checked = run != null && run.GetValue("Clipper") != null;
-
-            Button browse = MakeButton("Browse...", (s, e) =>
-            {
-                using (var dialog = new FolderBrowserDialog { SelectedPath = folder.Text })
-                    if (dialog.ShowDialog() == DialogResult.OK)
-                        folder.Text = dialog.SelectedPath;
-            });
-
-            Button save = MakeButton("Apply settings", (s, e) =>
-            {
-                try
-                {
-                    Directory.CreateDirectory(folder.Text);
-                    settings.Seconds = (int)seconds.Value;
-                    settings.Height = heights[height.SelectedIndex];
-                    settings.Fps = (int)fps.SelectedItem;
-                    settings.Bitrate = (int)bitrate.Value;
-                    settings.Screen = screen.SelectedIndex;
-                    settings.Hotkey = (Keys)key.SelectedItem;
-                    settings.Audio = audio.Checked;
-                    settings.AudioDelay = (int)delay.Value;
-                    settings.Sound = sound.Checked;
-                    settings.Folder = folder.Text;
-                    settings.Save();
-                    using (RegistryKey run = Registry.CurrentUser.CreateSubKey(RunKey))
-                    {
-                        if (startup.Checked)
-                            run.SetValue("Clipper", "\"" + Application.ExecutablePath + "\" --tray");
-                        else
-                            run.DeleteValue("Clipper", false);
-                    }
-                    Apply();
-                    Open(0);
-                }
-                catch (Exception error) { MessageBox.Show(error.Message, "Clipper"); }
-            });
-            save.BackColor = Accent;
-
-            page.Controls.Add(table);
-            table.Controls.Add(new Label());
-            table.Controls.Add(Row(browse, save));
-            return page;
-        }
-
-        protected override void OnFormClosing(FormClosingEventArgs e)
-        {
-            if (e.CloseReason == CloseReason.UserClosing)
-            {
-                e.Cancel = true;
-                Hide();
-            }
-            base.OnFormClosing(e);
-        }
-    }
-
     class HotkeyWindow : NativeWindow
     {
         [DllImport("user32.dll")]
@@ -829,7 +494,7 @@ namespace Clipper
 
     class App : ApplicationContext
     {
-        NotifyIcon tray = new NotifyIcon { Visible = true, Text = "Clipper" };
+        NotifyIcon tray = new NotifyIcon { Visible = true, Text = "Clipper - running in the background" };
         HotkeyWindow hotkey = new HotkeyWindow();
         Recorder recorder = new Recorder();
         System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 1000 };
@@ -871,13 +536,13 @@ namespace Clipper
         {
             try { recorder.Tick(); }
             catch (Exception error) { Log.Add("Recorder error: " + error.Message); }
-            window.ShowStatus(recorder.Status, recorder.Detail, recorder.Active);
+            window.ShowStatus(recorder.Status, recorder.Detail, recorder.Active, recorder.Ready);
         }
 
         void Notify(string message)
         {
             Log.Add(message);
-            tray.ShowBalloonTip(3000, "Clipper", message, ToolTipIcon.Info);
+            Toast.Pop(message);
         }
 
         void Toggle()
@@ -897,6 +562,17 @@ namespace Clipper
 
         void Apply()
         {
+            try
+            {
+                using (RegistryKey run = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+                {
+                    if (settings.Startup)
+                        run.SetValue("Clipper", "\"" + Application.ExecutablePath + "\" --tray");
+                    else
+                        run.DeleteValue("Clipper", false);
+                }
+            }
+            catch (Exception error) { Log.Add("Could not set startup: " + error.Message); }
             Record();
             if (hotkey.Register(settings.Hotkey))
                 Log.Add("Press " + settings.Hotkey + " to save the last " + settings.Seconds + " seconds.");
@@ -916,11 +592,13 @@ namespace Clipper
                 {
                     message = "Saved " + Path.GetFileName(recorder.Save());
                     if (settings.Sound)
-                        System.Media.SystemSounds.Asterisk.Play();
+                        Chiptune.Play(true);
                 }
                 catch (Exception error)
                 {
                     message = "Clip failed: " + error.Message;
+                    if (settings.Sound)
+                        Chiptune.Play(false);
                 }
                 window.BeginInvoke((Action)(() =>
                 {
@@ -966,7 +644,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 1;
+        public const int Version = 2;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 
