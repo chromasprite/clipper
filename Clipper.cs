@@ -279,7 +279,7 @@ namespace Clipper
     {
         public static string Ffmpeg = Path.Combine(Settings.Root, "ffmpeg.exe");
         static string buffer = Path.Combine(Settings.Root, "buffer");
-        static string[] names = { "AMD graphics capture", "AMD encoder with CPU copy", "CPU fallback" };
+        static string[] names = { "AMD graphics processing", "AMD graphics capture", "AMD encoder with light CPU copy", "AMD encoder with CPU copy", "CPU fallback" };
 
         Settings settings;
         Process process;
@@ -338,9 +338,11 @@ namespace Clipper
             string encoder = " -c:v h264_amf -usage transcoding -quality speed -rc cbr";
             string grab = "-filter_complex \"ddagrab=output_idx=" + settings.Screen + ":framerate=" + settings.Fps;
             if (mode == 0)
-                return audio + grab + (scale ? ",scale_d3d11=width=" + width + ":height=" + height + ":format=nv12" : "") + "[v]\" -map \"[v]\"" + map + encoder;
+                return audio + grab + ",vpp_amf=w=" + width + ":h=" + height + ":format=nv12[v]\" -map \"[v]\"" + map + encoder;
             if (mode == 1)
-                return audio + grab + ",hwdownload,format=bgra" + (scale ? ",scale=" + width + ":" + height : "") + ",format=nv12[v]\" -map \"[v]\"" + map + encoder;
+                return audio + grab + (scale ? ",scale_d3d11=width=" + width + ":height=" + height + ":format=nv12" : "") + "[v]\" -map \"[v]\"" + map + encoder;
+            if (mode == 2 || mode == 3)
+                return audio + grab + ",hwdownload,format=bgra" + (scale ? ",scale=" + width + ":" + height : "") + (mode == 3 ? ",format=nv12" : "") + "[v]\" -map \"[v]\"" + map + encoder;
             return audio + "-f gdigrab -framerate " + settings.Fps + " -offset_x " + screen.Bounds.X + " -offset_y " + screen.Bounds.Y + " -video_size " + screen.Bounds.Width + "x" + screen.Bounds.Height + " -i desktop -map " + (settings.Audio ? "1:v" : "0:v") + map + (scale ? " -vf scale=" + width + ":" + height : "") + " -c:v libx264 -preset ultrafast -pix_fmt yuv420p";
         }
 
@@ -387,7 +389,11 @@ namespace Clipper
                 latest = segments.Last();
                 progress.Restart();
             }
-            worked |= latest != null && uptime.ElapsedMilliseconds > 8000 && progress.ElapsedMilliseconds < 3000;
+            if (!worked && latest != null && uptime.ElapsedMilliseconds > 8000 && progress.ElapsedMilliseconds < 3000)
+            {
+                worked = true;
+                Log.Add("Running well with " + names[mode] + ".");
+            }
             if (!process.HasExited && progress.ElapsedMilliseconds > 15000)
             {
                 Log.Add("No new footage for 15 seconds, restarting the recorder.");
@@ -644,7 +650,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 4;
+        public const int Version = 5;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 
