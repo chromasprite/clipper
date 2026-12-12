@@ -615,7 +615,7 @@ namespace Clipper
             Rectangle area = Screen.PrimaryScreen.WorkingArea;
             Location = new Point(area.Right - (int)(show.Value * (Width + Theme.P(16))), area.Bottom - Height - Theme.P(16));
             Opacity = show.Value;
-            if (show.Value == 0 && show.Target == 0)
+            if (Visible && show.Value == 0 && show.Target == 0)
                 Close();
         }
 

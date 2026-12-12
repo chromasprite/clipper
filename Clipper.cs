@@ -436,7 +436,7 @@ namespace Clipper
             File.WriteAllLines(Path.Combine(buffer, "list.txt"), segments.Skip(Math.Max(0, segments.Count - settings.Seconds - 1)).Select(file => "file '" + Path.GetFileName(file) + "'").ToArray());
             Directory.CreateDirectory(settings.Folder);
             string output = Path.Combine(settings.Folder, "Clip " + DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff") + ".mp4");
-            Run("-f concat -safe 0 -i list.txt -c copy -movflags +faststart \"" + output + "\"", buffer);
+            Run("-f concat -safe 0 -i list.txt -c copy \"" + output + "\"", buffer);
             return output;
         }
 
@@ -585,14 +585,14 @@ namespace Clipper
             if (saving)
                 return;
             saving = true;
+            if (settings.Sound)
+                Chiptune.Play(true);
             ThreadPool.QueueUserWorkItem(state =>
             {
                 string message;
                 try
                 {
                     message = "Saved " + Path.GetFileName(recorder.Save());
-                    if (settings.Sound)
-                        Chiptune.Play(true);
                 }
                 catch (Exception error)
                 {
@@ -602,9 +602,9 @@ namespace Clipper
                 }
                 window.BeginInvoke((Action)(() =>
                 {
+                    saving = false;
                     Notify(message);
                     window.LoadClips();
-                    saving = false;
                 }));
             });
         }
@@ -644,7 +644,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 2;
+        public const int Version = 3;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 
