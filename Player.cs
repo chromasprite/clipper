@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace Clipper
@@ -134,6 +135,99 @@ namespace Clipper
         }
     }
 
+    class Title : Smooth
+    {
+        public Action<string> Renamed;
+        TextBox box;
+
+        public Title()
+        {
+            Font = new Font("Segoe UI", 13, FontStyle.Bold);
+        }
+
+        public bool Editing { get { return box != null; } }
+
+        RectangleF Area
+        {
+            get { return new RectangleF(0, Theme.P(2), Math.Min(Width - 1, TextRenderer.MeasureText(Text, Font).Width + Theme.P(44)), Height - Theme.P(5)); }
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            bool inside = Area.Contains(e.Location);
+            Cursor = inside ? Cursors.Hand : Cursors.Default;
+            if (hover.Target != (inside ? 1 : 0))
+                hover.To(inside ? 1 : 0);
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left && box == null && Area.Contains(e.Location))
+            {
+                box = new TextBox { Text = Text, Font = Font, BackColor = Theme.Raised, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, Bounds = new Rectangle(0, Theme.P(3), Math.Min(Width, Theme.P(460)), Height) };
+                box.LostFocus += (s, args) => Finish(true);
+                Controls.Add(box);
+                box.Focus();
+                box.SelectAll();
+                Invalidate();
+            }
+            base.OnMouseDown(e);
+        }
+
+        public void Finish(bool keep)
+        {
+            if (box == null)
+                return;
+            TextBox done = box;
+            box = null;
+            string name = done.Text.Trim();
+            Controls.Remove(done);
+            done.Dispose();
+            Invalidate();
+            if (keep && name.Length > 0 && name != Text)
+                Renamed(name);
+        }
+
+        protected override bool ProcessCmdKey(ref Message message, Keys data)
+        {
+            if (box == null || (data != Keys.Enter && data != Keys.Escape))
+                return base.ProcessCmdKey(ref message, data);
+            Finish(data == Keys.Enter);
+            return true;
+        }
+
+        protected override void OnTextChanged(EventArgs e)
+        {
+            Invalidate();
+            base.OnTextChanged(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            if (box != null)
+                return;
+            RectangleF area = Area;
+            Theme.Fill(e.Graphics, area, Theme.P(9), Theme.Mix(Theme.Back, Theme.Raised, hover.Value));
+            Theme.Write(e.Graphics, Text, 13, Color.White, new RectangleF(Theme.P(6), 0, area.Width - Theme.P(36), Height), StringAlignment.Near, FontStyle.Bold);
+            if (hover.Value < 0.02f)
+                return;
+            var saved = e.Graphics.Save();
+            e.Graphics.TranslateTransform(area.Right - Theme.P(18), Height / 2f);
+            e.Graphics.RotateTransform(45);
+            using (var brush = new SolidBrush(Color.FromArgb((int)(255 * hover.Value), Theme.Warm)))
+            {
+                e.Graphics.FillRectangle(brush, -Theme.P(3), -Theme.P(9), Theme.P(6), Theme.P(3));
+                e.Graphics.FillRectangle(brush, -Theme.P(3), -Theme.P(5), Theme.P(6), Theme.P(9));
+                e.Graphics.FillPolygon(brush, new[] { new PointF(-Theme.P(3), Theme.P(4)), new PointF(Theme.P(3), Theme.P(4)), new PointF(0, Theme.P(9)) });
+            }
+            e.Graphics.Restore(saved);
+        }
+    }
+
     class Player : Panel
     {
         [DllImport("mfplay.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
@@ -142,34 +236,37 @@ namespace Clipper
         public Action Closed;
         Surface surface = new Surface { Dock = DockStyle.Fill };
         Seek seek = new Seek { Dock = DockStyle.Bottom };
-        Label title = new Label { Dock = DockStyle.Top, AutoEllipsis = true, ForeColor = Color.White };
-        Label time = new Label { AutoSize = true, ForeColor = Theme.Muted };
+        Title title = new Title { Dock = DockStyle.Fill };
+        Label time = new Label { Dock = DockStyle.Right, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleRight };
         Slider volume = new Slider(100, 0, 100, 5, "%") { BackColor = Theme.Back };
-        Timer timer = new Timer { Interval = 100 };
+        System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 100 };
         Pill toggle;
         string path;
         long length;
         int applied;
+        long resume;
 
         public Player()
         {
-            title.Font = new Font("Segoe UI", 13, FontStyle.Bold);
-            title.Height = Theme.P(36);
+            title.Renamed = Rename;
+            time.Width = Theme.P(110);
+            Panel header = new Panel { Dock = DockStyle.Top, Height = Theme.P(42), Padding = new Padding(0, 0, 0, Theme.P(6)) };
+            header.Controls.Add(title);
+            header.Controls.Add(time);
             seek.Height = Theme.P(30);
             seek.Moved = amount => Jump((long)(amount * length));
-            toggle = new Pill("Pause", 90, Flip) { Primary = true };
+            toggle = new Pill("Pause", 80, Flip) { Primary = true };
             FlowLayoutPanel controls = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = Theme.P(52), WrapContents = false, Padding = new Padding(0, Theme.P(8), 0, 0) };
-            time.Margin = new Padding(0, Theme.P(10), Theme.P(10), 0);
             volume.Margin = new Padding(0, Theme.P(3), 0, 0);
-            volume.Width = Theme.P(200);
-            controls.Controls.AddRange(new Control[] { new Pill("Back", 80, Close), toggle, time, new Pill("Open externally", 150, () =>
+            volume.Width = Theme.P(170);
+            controls.Controls.AddRange(new Control[] { new Pill("Back", 70, Close), toggle, new Pill("Open in folder", 130, () => Process.Start("explorer.exe", "/select,\"" + path + "\"")), new Pill("Open externally", 140, () =>
             {
                 string current = path;
                 Close();
                 Process.Start(current);
             }), volume });
             Controls.Add(surface);
-            Controls.Add(title);
+            Controls.Add(header);
             Controls.Add(seek);
             Controls.Add(controls);
             timer.Tick += (s, e) => Poll();
@@ -184,6 +281,7 @@ namespace Clipper
             seek.Position = 0;
             length = 0;
             applied = -1;
+            resume = 0;
             try
             {
                 IMediaPlayer media;
@@ -198,6 +296,45 @@ namespace Clipper
                 Close();
                 Process.Start(file);
             }
+        }
+
+        void Rename(string name)
+        {
+            string old = path;
+            string renamed = Path.Combine(Path.GetDirectoryName(old), name + Path.GetExtension(old));
+            if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            {
+                MessageBox.Show("That name has characters Windows does not allow.", "Clipper");
+                return;
+            }
+            long position = 0;
+            if (surface.Media != null)
+            {
+                try { position = Read(false); }
+                catch (COMException) { }
+            }
+            Shutdown();
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    File.Move(old, renamed);
+                    break;
+                }
+                catch (Exception error)
+                {
+                    if (attempt < 10 && !File.Exists(renamed))
+                    {
+                        Thread.Sleep(100);
+                        continue;
+                    }
+                    MessageBox.Show("Could not rename: " + error.Message, "Clipper");
+                    renamed = old;
+                    break;
+                }
+            }
+            Play(renamed);
+            resume = position;
         }
 
         static string Clock(long ticks)
@@ -229,6 +366,11 @@ namespace Clipper
                 surface.Media.GetState(out state);
                 toggle.Text = state == 2 ? "Pause" : "Play";
                 length = Read(true);
+                if (resume > 0 && length > 0)
+                {
+                    Jump(resume);
+                    resume = 0;
+                }
                 long position = state == 1 ? 0 : Read(false);
                 time.Text = Clock(position) + " / " + Clock(length);
                 seek.Position = length > 0 ? Math.Min(1f, position / (float)length) : 0;
@@ -279,12 +421,15 @@ namespace Clipper
 
         void Close()
         {
+            title.Finish(true);
             Shutdown();
             Closed();
         }
 
         protected override bool ProcessCmdKey(ref Message message, Keys data)
         {
+            if (title.Editing)
+                return base.ProcessCmdKey(ref message, data);
             if (data == Keys.Escape)
                 Close();
             else if (data == Keys.Space)

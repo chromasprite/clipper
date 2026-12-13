@@ -903,7 +903,11 @@ namespace Clipper
                 Show(panel, true);
                 player.Play(path);
             });
-            player.Closed = () => Show(panel, false);
+            player.Closed = () =>
+            {
+                Show(panel, false);
+                LoadClips();
+            };
             gallery.Renamed = () => Selected(Rename);
             gallery.Deleted = () => Selected(Recycle);
             gallery.Located = () => Selected(path => Process.Start("explorer.exe", "/select,\"" + path + "\""));
