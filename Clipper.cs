@@ -676,7 +676,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 6;
+        public const int Version = 7;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 

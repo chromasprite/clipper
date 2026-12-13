@@ -768,10 +768,9 @@ namespace Clipper
 
         public static void Play(bool success)
         {
-            int[] notes = success ? new[] { 988, 1319, 1976 } : new[] { 330, 220 };
             MemoryStream stream = new MemoryStream();
             BinaryWriter writer = new BinaryWriter(stream);
-            int total = notes.Length * 1764;
+            int total = 2646;
             writer.Write("RIFF".ToCharArray());
             writer.Write(36 + total * 2);
             writer.Write("WAVEfmt ".ToCharArray());
@@ -785,7 +784,7 @@ namespace Clipper
             writer.Write("data".ToCharArray());
             writer.Write(total * 2);
             for (int i = 0; i < total; i++)
-                writer.Write((short)((i * notes[i / 1764] * 2 / 22050 % 2 == 0 ? 3500 : -3500) * (1 - i % 1764 / 2400f)));
+                writer.Write((short)(Math.Sin(2 * Math.PI * (success ? 880 : 330) * i / 22050) * Math.Sin(Math.PI * i / total) * 2200));
             stream.Position = 0;
             player = new System.Media.SoundPlayer(stream);
             player.Play();
@@ -1043,7 +1042,7 @@ namespace Clipper
             add("Clip hotkey", key);
             add("Record desktop sound", audio);
             add("Audio delay", delay);
-            add("Chiptune beep", sound);
+            add("Save beep", sound);
             add("Start with Windows", startup);
             add("Save clips to", folder);
 
