@@ -460,7 +460,7 @@ namespace Clipper
     {
         public List<ClipItem> Items = new List<ClipItem>();
         public ClipItem Selected;
-        public Action Activated, Renamed, Deleted, Located;
+        public Action Activated, Renamed, Deleted, Located, Copied, External;
         ContextMenu menu;
         Anim scroll, enter;
         ClipItem over;
@@ -475,7 +475,9 @@ namespace Clipper
                 new MenuItem("Play", (s, e) => Activated()),
                 new MenuItem("Rename", (s, e) => Renamed()),
                 new MenuItem("Delete", (s, e) => Deleted()),
-                new MenuItem("Show in folder", (s, e) => Located())
+                new MenuItem("Copy for Discord", (s, e) => Copied()),
+                new MenuItem("Show in folder", (s, e) => Located()),
+                new MenuItem("Open externally", (s, e) => External())
             });
         }
 
@@ -909,6 +911,9 @@ namespace Clipper
                 Show(panel, true);
                 player.Play(path);
             });
+            gallery.Copied = () => Selected(path => Share.Copy(this, path));
+            gallery.External = () => Selected(path => Process.Start(path));
+            player.Copied = path => Share.Copy(this, path);
             player.Closed = () =>
             {
                 Show(panel, false);

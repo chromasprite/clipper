@@ -234,6 +234,7 @@ namespace Clipper
         static extern void MFPCreateMediaPlayer(string url, bool start, int options, IntPtr callback, IntPtr window, out IMediaPlayer player);
 
         public Action Closed;
+        public Action<string> Copied;
         Surface surface = new Surface { Dock = DockStyle.Fill };
         Seek seek = new Seek { Dock = DockStyle.Bottom };
         Title title = new Title { Dock = DockStyle.Fill };
@@ -259,12 +260,7 @@ namespace Clipper
             FlowLayoutPanel controls = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = Theme.P(52), WrapContents = false, Padding = new Padding(0, Theme.P(8), 0, 0) };
             volume.Margin = new Padding(0, Theme.P(3), 0, 0);
             volume.Width = Theme.P(170);
-            controls.Controls.AddRange(new Control[] { new Pill("Back", 70, Close), toggle, new Pill("Open in folder", 130, () => Process.Start("explorer.exe", "/select,\"" + path + "\"")), new Pill("Open externally", 140, () =>
-            {
-                string current = path;
-                Close();
-                Process.Start(current);
-            }), volume });
+            controls.Controls.AddRange(new Control[] { new Pill("Back", 70, Close), toggle, new Pill("Open in folder", 130, () => Process.Start("explorer.exe", "/select,\"" + path + "\"")), new Pill("Copy for Discord", 160, () => Copied(path)), volume });
             Controls.Add(surface);
             Controls.Add(header);
             Controls.Add(seek);
