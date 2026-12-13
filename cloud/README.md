@@ -36,7 +36,7 @@ Menu names may differ slightly.
 
 Make each upload key in Clipper with **Settings > Cloud > Make a new key**. Keys shorter than 24 characters are ignored. To remove someone, delete their key.
 
-9. In Clipper, open **Settings > Cloud**, paste the Worker address (`https://clipper-cloud.<your-name>.workers.dev`) and your key, then **Apply settings**.
+9. In Clipper, open **Settings > Cloud**, paste your key, then **Apply settings**. The app always connects to `https://clipper-cloud.chromasprite.workers.dev`. To use your own Worker, change `Server` in `Cloud.cs` and rebuild.
 
 Never put these keys or secrets in this repository.
 

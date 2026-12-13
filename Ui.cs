@@ -1185,12 +1185,11 @@ namespace Clipper
             string only = settings.App;
             var appSound = new Toggle(settings.AppSound);
             var share = new Toggle(settings.Count);
-            var server = new TextBox { Text = settings.CloudUrl, Width = Theme.P(290), BackColor = Theme.Raised, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
             var token = new TextBox { Text = settings.CloudToken, Width = Theme.P(290), BackColor = Theme.Raised, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, UseSystemPasswordChar = true };
             Pill storage = null;
             storage = new Pill("Check storage", 290, () =>
             {
-                Settings entered = new Settings { CloudUrl = server.Text, CloudToken = token.Text };
+                Settings entered = new Settings { CloudToken = token.Text };
                 storage.Text = "Checking...";
                 ThreadPool.QueueUserWorkItem(state =>
                 {
@@ -1262,7 +1261,6 @@ namespace Clipper
             };
             into = online;
             top = 0;
-            add("Server address", server);
             add("Upload key", token);
             add("No key yet?", new Pill("Make a new key", 290, () =>
             {
@@ -1347,7 +1345,6 @@ namespace Clipper
                     settings.Muted = string.Join("|", muted.ToArray());
                     settings.Sound = sound.Checked;
                     settings.Count = share.Checked;
-                    settings.CloudUrl = server.Text.Trim();
                     settings.CloudToken = token.Text.Trim();
                     settings.Startup = startup.Checked;
                     settings.Folder = folder.Text;

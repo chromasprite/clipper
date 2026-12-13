@@ -34,7 +34,6 @@ namespace Clipper
         public string App = "";
         public bool AppSound = true;
         public bool Count = true;
-        public string CloudUrl = "";
         public string CloudToken = "";
         public string Skin = "Sunset";
         public Keys Hotkey = Keys.F4;
@@ -641,7 +640,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 20;
+        public const int Version = 21;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 

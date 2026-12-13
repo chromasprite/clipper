@@ -11,11 +11,12 @@ namespace Clipper
 {
     static class Cloud
     {
+        const string Server = "https://clipper-cloud.chromasprite.workers.dev";
         static bool busy;
 
         public static bool Configured(Settings settings)
         {
-            return settings.CloudUrl.Length > 0 && settings.CloudToken.Length > 0;
+            return settings.CloudToken.Length > 0;
         }
 
         static Uri Secure(string address)
@@ -39,7 +40,7 @@ namespace Clipper
 
         static string Request(Settings settings, string route, string body)
         {
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(Secure(settings.CloudUrl.Trim().TrimEnd('/') + route));
+            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(Secure(Server + route));
             request.Headers["Authorization"] = "Bearer " + settings.CloudToken.Trim();
             request.Timeout = 60000;
             try
@@ -116,7 +117,7 @@ namespace Clipper
         {
             string history = Path.Combine(Settings.Root, "uploads.txt");
             FileInfo clip = new FileInfo(path);
-            string key = clip.Length + " " + clip.LastWriteTimeUtc.Ticks + " " + settings.CloudUrl.Trim().TrimEnd('/');
+            string key = clip.Length + " " + clip.LastWriteTimeUtc.Ticks + " " + Server;
             string known = File.Exists(history) ? File.ReadAllLines(history).Where(line => line.StartsWith(key + "|")).Select(line => line.Substring(key.Length + 1)).LastOrDefault() : null;
             if (known != null && Online(known))
                 return known;
@@ -162,7 +163,7 @@ namespace Clipper
         {
             if (!Configured(settings))
             {
-                Toast.Pop("Add your server in Settings, Cloud first.");
+                Toast.Pop("Add your upload key in Settings, Cloud first.");
                 return;
             }
             if (busy)
