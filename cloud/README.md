@@ -34,9 +34,9 @@ Menu names may differ slightly.
 | `R2_SECRET_ACCESS_KEY` | Secret | from step 4 |
 | `UPLOAD_TOKENS` | Secret | one key per person, separated by commas |
 
-Make each upload key in Clipper with **Settings > Cloud > Make a new key**. Keys shorter than 24 characters are ignored. To remove someone, delete their key.
+Clipper makes each person's upload key the first time it starts. Get it with **Settings > Cloud > Copy my key**. Keys shorter than 24 characters are ignored. To remove someone, delete their key.
 
-9. In Clipper, open **Settings > Cloud**, paste your key, then **Apply settings**. The app always connects to `https://clipper-cloud.chromasprite.workers.dev`. To use your own Worker, change `Server` in `Cloud.cs` and rebuild.
+9. In Clipper, open **Settings > Cloud**, press **Check storage** once your key is in `UPLOAD_TOKENS`. The app always connects to `https://clipper-cloud.chromasprite.workers.dev`. To use your own Worker, change `Server` in `Cloud.cs` and rebuild.
 
 Never put these keys or secrets in this repository.
 

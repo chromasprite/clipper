@@ -466,6 +466,11 @@ namespace Clipper
 
         public App(EventWaitHandle wake, bool hidden)
         {
+            if (settings.CloudToken == "")
+            {
+                settings.CloudToken = Guid.NewGuid().ToString("N");
+                settings.Save();
+            }
             window = new MainForm(settings) { Toggle = Toggle, Apply = Apply, Quit = Quit, Upgrade = Upgrade, Save = Clip, Capturing = active =>
             {
                 if (active)
@@ -640,7 +645,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 21;
+        public const int Version = 22;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 
