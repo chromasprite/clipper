@@ -566,15 +566,10 @@ namespace Clipper
                     Renamed();
                 else if (Chip(card, 1).Contains(e.Location))
                     Deleted();
+                else if (e.Button == MouseButtons.Left)
+                    Activated();
             }
             base.OnMouseDown(e);
-        }
-
-        protected override void OnMouseDoubleClick(MouseEventArgs e)
-        {
-            if (Selected != null && e.Button == MouseButtons.Left)
-                Activated();
-            base.OnMouseDoubleClick(e);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -822,6 +817,7 @@ namespace Clipper
         StatusCard card = new StatusCard();
         Pill toggle;
         Gallery gallery = new Gallery();
+        Player player = new Player { Dock = DockStyle.Fill, Visible = false };
         Anim slide;
         int page;
         int generation;
@@ -866,6 +862,8 @@ namespace Clipper
 
         public void Open(int index)
         {
+            if (index != 0 && pages.Count > 0)
+                StopWatching();
             if (!pages[index].Visible)
             {
                 page = index;
@@ -900,7 +898,12 @@ namespace Clipper
         {
             Panel panel = new Panel();
             gallery.Dock = DockStyle.Fill;
-            gallery.Activated = () => Selected(path => Process.Start(path));
+            gallery.Activated = () => Selected(path =>
+            {
+                Show(panel, true);
+                player.Play(path);
+            });
+            player.Closed = () => Show(panel, false);
             gallery.Renamed = () => Selected(Rename);
             gallery.Deleted = () => Selected(Recycle);
             gallery.Located = () => Selected(path => Process.Start("explorer.exe", "/select,\"" + path + "\""));
@@ -918,7 +921,20 @@ namespace Clipper
                 }),
                 new Pill("Refresh", 100, LoadClips)));
             panel.Controls.Add(card);
+            panel.Controls.Add(player);
             return panel;
+        }
+
+        void Show(Panel panel, bool watching)
+        {
+            foreach (Control control in panel.Controls)
+                control.Visible = (control == player) == watching;
+        }
+
+        void StopWatching()
+        {
+            player.Shutdown();
+            Show((Panel)player.Parent, false);
         }
 
         void Selected(Action<string> action)
@@ -1169,6 +1185,7 @@ namespace Clipper
             {
                 e.Cancel = true;
                 Hide();
+                StopWatching();
                 generation++;
                 gallery.Reset();
             }
