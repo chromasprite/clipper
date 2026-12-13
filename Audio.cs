@@ -163,7 +163,7 @@ namespace Clipper
             this.client = client;
             gain = volume / 100f;
             WaveFormat format = new WaveFormat { Tag = 1, Channels = 2, Rate = 48000, BytesPerSecond = 192000, BlockAlign = 4, Bits = 16 };
-            client.Initialize(0, unchecked((int)0x88000000) | flags, 2000000, 0, ref format, IntPtr.Zero);
+            client.Initialize(0, unchecked((int)0x88000000) | flags, 10000000, 0, ref format, IntPtr.Zero);
             if ((flags & 0x40000) != 0)
                 client.SetEventHandle(signal.SafeWaitHandle.DangerousGetHandle());
             Guid guid = typeof(ICaptureClient).GUID;
@@ -221,11 +221,11 @@ namespace Clipper
                     Marshal.Copy(data, samples, 0, samples.Length);
                 capture.ReleaseBuffer(frames);
                 if (pending.Count == 0)
-                    pending.AddRange(new short[3840]);
+                    pending.AddRange(new short[9600]);
                 pending.AddRange(samples);
                 capture.GetNextPacketSize(out size);
             }
-            if (pending.Count > 48000)
+            if (pending.Count > 96000)
                 pending.RemoveRange(0, pending.Count - 9600);
         }
 
@@ -435,6 +435,7 @@ namespace Clipper
 
         public static void Run(Process target, Settings settings)
         {
+            Thread.CurrentThread.Priority = ThreadPriority.Highest;
             try
             {
                 Source.Process(Process.GetCurrentProcess().Id, true, 100).Dispose();
@@ -470,7 +471,7 @@ namespace Clipper
                             sources.Remove(key);
                         }
                     }
-                    for (; clock.ElapsedMilliseconds * 48 - written >= 480; written += 480)
+                    for (; (clock.ElapsedMilliseconds - 100) * 48 - written >= 480; written += 480)
                     {
                         Array.Clear(mix, 0, mix.Length);
                         foreach (Source source in sources.Values)

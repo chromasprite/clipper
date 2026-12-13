@@ -33,6 +33,7 @@ namespace Clipper
         public string Muted = "";
         public string App = "";
         public bool AppSound = true;
+        public bool Count = true;
         public Keys Hotkey = Keys.F4;
         public string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Clips");
 
@@ -209,7 +210,6 @@ namespace Clipper
             worked = false;
             stopped = false;
             failed = false;
-            size = Size.Empty;
             Launch();
         }
 
@@ -268,16 +268,13 @@ namespace Clipper
                     return;
                 }
             }
-            Size target = Target();
-            if (!size.IsEmpty && size != target)
-                foreach (string file in Segments())
-                    Delete(file);
-            size = target;
-            string[] segments = Segments();
+            size = Target();
+            foreach (string file in Segments())
+                Delete(file);
             process = new Process();
             process.StartInfo = new ProcessStartInfo(Ffmpeg)
             {
-                Arguments = "-hide_banner -loglevel warning " + Video() + " -b:v " + settings.Bitrate + "M -g " + settings.Fps + " -bsf:v dump_extra" + (settings.HasSound ? " -c:a aac -b:a 192k" : "") + " -f segment -segment_time 1 -segment_format mpegts -reset_timestamps 1 -segment_start_number " + (segments.Length == 0 ? 0 : int.Parse(Path.GetFileNameWithoutExtension(segments.Last()).Substring(3)) + 1) + " seg%08d.ts",
+                Arguments = "-hide_banner -loglevel warning " + Video() + " -b:v " + settings.Bitrate + "M -g " + settings.Fps + " -bsf:v dump_extra" + (settings.HasSound ? " -c:a aac -b:a 192k" : "") + " -f segment -segment_time 1 -segment_format mpegts seg%08d.ts",
                 WorkingDirectory = buffer,
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -371,10 +368,14 @@ namespace Clipper
                 segments.RemoveAt(segments.Count - 1);
             if (segments.Count < 2)
                 throw new Exception("Nothing recorded yet.");
-            File.WriteAllLines(Path.Combine(buffer, "list.txt"), segments.Skip(Math.Max(0, segments.Count - settings.Seconds - 1)).Select(file => "file '" + Path.GetFileName(file) + "'").ToArray());
+            using (var joined = File.Create(Path.Combine(buffer, "joined.ts")))
+                foreach (string file in segments.Skip(Math.Max(0, segments.Count - settings.Seconds - 1)))
+                    using (var part = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                        part.CopyTo(joined);
             Directory.CreateDirectory(settings.Folder);
             string output = Path.Combine(settings.Folder, "Clip " + DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff") + ".mp4");
-            Run("-f concat -safe 0 -i list.txt -c copy \"" + output + "\"", buffer);
+            Run("-i joined.ts -c copy \"" + output + "\"", buffer);
+            Delete(Path.Combine(buffer, "joined.ts"));
             return output;
         }
 
@@ -569,6 +570,8 @@ namespace Clipper
             if (saving)
                 return;
             saving = true;
+            string game = settings.App.Length > 0 ? settings.App : Stats.Foreground();
+            int length = (int)Math.Round(recorder.Ready * settings.Seconds);
             bool audible = settings.Sound && (Mixer.Isolated || !settings.Audio);
             if (audible)
                 Chiptune.Play(true);
@@ -581,6 +584,7 @@ namespace Clipper
                 {
                     Log.Add("Saved " + Path.GetFileName(recorder.Save()));
                     message = null;
+                    Stats.Record(length, game, settings.Count);
                 }
                 catch (Exception error)
                 {
@@ -634,7 +638,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 13;
+        public const int Version = 15;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 

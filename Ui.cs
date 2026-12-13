@@ -102,6 +102,7 @@ namespace Clipper
     {
         static List<Anim> running = new List<Anim>();
         static System.Windows.Forms.Timer timer;
+        static Stopwatch clock = new Stopwatch();
 
         public float Value, Target;
         Action changed;
@@ -121,9 +122,11 @@ namespace Clipper
                 timer = new System.Windows.Forms.Timer { Interval = 15 };
                 timer.Tick += (s, e) =>
                 {
+                    double frames = Math.Min(8, clock.Elapsed.TotalMilliseconds / 15);
+                    clock.Restart();
                     foreach (Anim anim in running.ToArray())
                     {
-                        anim.Value += (anim.Target - anim.Value) * anim.speed;
+                        anim.Value += (anim.Target - anim.Value) * (float)(1 - Math.Pow(1 - anim.speed, frames));
                         if (Math.Abs(anim.Target - anim.Value) < 0.004f)
                         {
                             anim.Value = anim.Target;
@@ -137,6 +140,8 @@ namespace Clipper
             }
             if (!running.Contains(this))
                 running.Add(this);
+            if (!timer.Enabled)
+                clock.Restart();
             timer.Start();
         }
     }
@@ -365,7 +370,7 @@ namespace Clipper
         int Hit(int y)
         {
             int index = (y - Theme.P(90)) / Theme.P(52);
-            return y >= Theme.P(90) && index < items.Length ? index : -1;
+            return y >= Height - Theme.P(78) && y < Height - Theme.P(44) ? 2 : y >= Theme.P(90) && index < items.Length ? index : -1;
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
@@ -397,7 +402,9 @@ namespace Clipper
             using (var brush = new SolidBrush(Theme.Accent))
                 e.Graphics.FillEllipse(brush, Theme.P(24), Theme.P(32), Theme.P(14), Theme.P(14));
             Theme.Write(e.Graphics, "Clipper", 15, Color.White, new RectangleF(Theme.P(46), Theme.P(22), Width, Theme.P(34)), StringAlignment.Near, FontStyle.Bold);
-            Theme.Gradient(e.Graphics, new RectangleF(Theme.P(14), Theme.P(94) + slide.Value * Theme.P(52), Width - Theme.P(28), Theme.P(42)), Theme.P(12), 0);
+            Theme.Write(e.Graphics, "Statistics", 9, over == 2 || selected == 2 ? Color.White : Theme.Muted, new RectangleF(Theme.P(20), Height - Theme.P(74), Width, Theme.P(24)), StringAlignment.Near, selected == 2 ? FontStyle.Bold : FontStyle.Regular);
+            if (selected < items.Length)
+                Theme.Gradient(e.Graphics, new RectangleF(Theme.P(14), Theme.P(94) + slide.Value * Theme.P(52), Width - Theme.P(28), Theme.P(42)), Theme.P(12), 0);
             Theme.Write(e.Graphics, "Version " + Program.Version, 8.5f, Theme.Muted, new RectangleF(Theme.P(20), Height - Theme.P(40), Width, Theme.P(24)));
             for (int i = 0; i < items.Length; i++)
                 Theme.Write(e.Graphics, items[i], 11, i == over || i == selected ? Color.White : Theme.Muted, new RectangleF(Theme.P(32), Theme.P(94 + i * 52), Width, Theme.P(42)));
@@ -453,6 +460,7 @@ namespace Clipper
     {
         public string Path, Name, Info;
         public Image Thumb;
+        public Bitmap Ready;
         public Anim Hover;
     }
 
@@ -484,8 +492,8 @@ namespace Clipper
         public void Reset()
         {
             foreach (ClipItem item in Items)
-                if (item.Thumb != null)
-                    item.Thumb.Dispose();
+                if (item.Ready != null)
+                    item.Ready.Dispose();
             Items.Clear();
             Selected = over = null;
             scroll.Value = scroll.Target = 0;
@@ -516,6 +524,28 @@ namespace Clipper
             else if (Selected != null && e.KeyCode == Keys.Enter)
                 Activated();
             base.OnKeyDown(e);
+        }
+
+        static Bitmap Picture(ClipItem item, Size size)
+        {
+            if (item.Ready != null && item.Ready.Size == size)
+                return item.Ready;
+            if (item.Ready != null)
+                item.Ready.Dispose();
+            item.Ready = new Bitmap(Math.Max(1, size.Width), Math.Max(1, size.Height), System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            using (Graphics graphics = Graphics.FromImage(item.Ready))
+            using (var path = Theme.Round(new RectangleF(0, 0, size.Width, size.Height), Theme.P(10)))
+            using (var brush = new SolidBrush(Color.Black))
+            {
+                graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                graphics.FillPath(brush, path);
+                if (item.Thumb != null)
+                {
+                    graphics.SetClip(path);
+                    graphics.DrawImage(item.Thumb, 0, 0, size.Width, size.Height);
+                }
+            }
+            return item.Ready;
         }
 
         ClipItem Hit(Point point)
@@ -588,15 +618,7 @@ namespace Clipper
                     continue;
                 Theme.Fill(e.Graphics, card, Theme.P(14), Theme.Mix(Theme.Surface, Theme.Raised, item.Hover.Value));
                 RectangleF picture = new RectangleF(card.X + Theme.P(8), card.Y + Theme.P(8), card.Width - Theme.P(16), (card.Width - Theme.P(16)) * 9 / 16);
-                using (var path = Theme.Round(picture, Theme.P(10)))
-                {
-                    var saved = e.Graphics.Save();
-                    e.Graphics.SetClip(path);
-                    e.Graphics.FillRectangle(Brushes.Black, picture);
-                    if (item.Thumb != null)
-                        e.Graphics.DrawImage(item.Thumb, picture);
-                    e.Graphics.Restore(saved);
-                }
+                e.Graphics.DrawImageUnscaled(Picture(item, Size.Round(picture.Size)), Point.Round(picture.Location));
                 if (item.Hover.Value > 0.02f)
                 {
                     float x = picture.X + picture.Width / 2, y = picture.Y + picture.Height / 2;
@@ -825,10 +847,12 @@ namespace Clipper
         StatusCard card = new StatusCard();
         Pill toggle;
         Gallery gallery = new Gallery();
+        StatsView statistics = new StatsView { Dock = DockStyle.Fill };
         Player player = new Player { Dock = DockStyle.Fill, Visible = false };
         Anim slide;
         int page;
         int generation;
+        Dictionary<string, Image> thumbs = new Dictionary<string, Image>();
 
         public MainForm(Settings current)
         {
@@ -853,6 +877,9 @@ namespace Clipper
 
             pages.Add(Library());
             pages.Add(Options());
+            Panel stats = new Panel();
+            stats.Controls.Add(statistics);
+            pages.Add(stats);
             foreach (Panel panel in pages)
             {
                 panel.Visible = false;
@@ -865,7 +892,7 @@ namespace Clipper
         void Place()
         {
             if (page < pages.Count)
-                pages[page].Bounds = new Rectangle(Theme.P(24), Theme.P(24) + (int)((1 - slide.Value) * Theme.P(26)), Math.Max(0, host.Width - Theme.P(48)), Math.Max(0, host.Height - Theme.P(48)));
+                pages[page].Bounds = new Rectangle(Theme.P(24), Theme.P(24) + (page == 1 ? 0 : (int)((1 - slide.Value) * Theme.P(26))), Math.Max(0, host.Width - Theme.P(48)), Math.Max(0, host.Height - Theme.P(48)));
         }
 
         public void Open(int index)
@@ -881,6 +908,8 @@ namespace Clipper
                     pages[i].Visible = i == index;
                 slide.To(1);
                 nav.Select(index);
+                if (index == 2)
+                    statistics.Reload();
                 card.Pulsing = Visible && index == 0;
             }
             if (index == 0 && IsHandleCreated)
@@ -1012,16 +1041,34 @@ namespace Clipper
                     try
                     {
                         string thumb = Path.Combine(cache, item.Name + "-" + File.GetLastWriteTime(item.Path).Ticks + "-large.jpg");
+                        Image known;
+                        lock (thumbs)
+                            thumbs.TryGetValue(thumb, out known);
+                        if (known != null)
+                        {
+                            BeginInvoke((Action)(() =>
+                            {
+                                if (current != generation)
+                                    return;
+                                item.Thumb = known;
+                                item.Ready = null;
+                                gallery.Invalidate();
+                            }));
+                            continue;
+                        }
                         if (!File.Exists(thumb))
                             Recorder.Run("-ss 0.5 -i \"" + item.Path + "\" -frames:v 1 -vf scale=384:216:force_original_aspect_ratio=decrease,pad=384:216:-1:-1 \"" + thumb + "\"", cache);
                         Bitmap image;
                         using (var source = Image.FromFile(thumb))
                             image = new Bitmap(source);
+                        lock (thumbs)
+                            thumbs[thumb] = image;
                         BeginInvoke((Action)(() =>
                         {
                             if (current != generation)
                                 return;
                             item.Thumb = image;
+                            item.Ready = null;
                             gallery.Invalidate();
                         }));
                     }
@@ -1102,6 +1149,7 @@ namespace Clipper
             var startup = new Toggle(settings.Startup);
             string only = settings.App;
             var appSound = new Toggle(settings.AppSound);
+            var share = new Toggle(settings.Count);
             List<KeyValuePair<string, string>> windows = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("", "Whole screen"), new KeyValuePair<string, string>("RobloxPlayerBeta", "Roblox") };
             Pill source = Picker(() =>
             {
@@ -1121,6 +1169,7 @@ namespace Clipper
             add("Monitor", screen);
             add("Clip hotkey", key);
             add("Save beep", sound);
+            add("Count me in the global total", share);
             add("Start with Windows", startup);
             add("Save clips to", folder);
 
@@ -1191,6 +1240,7 @@ namespace Clipper
                     settings.Microphone = microphone;
                     settings.Muted = string.Join("|", muted.ToArray());
                     settings.Sound = sound.Checked;
+                    settings.Count = share.Checked;
                     settings.Startup = startup.Checked;
                     settings.Folder = folder.Text;
                     settings.Save();
@@ -1222,6 +1272,12 @@ namespace Clipper
                 StopWatching();
                 generation++;
                 gallery.Reset();
+                lock (thumbs)
+                {
+                    foreach (Image image in thumbs.Values)
+                        image.Dispose();
+                    thumbs.Clear();
+                }
             }
             base.OnFormClosing(e);
         }
