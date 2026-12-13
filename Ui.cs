@@ -637,7 +637,7 @@ namespace Clipper
             Size = new Size(Theme.P(360), Theme.P(70));
             Opacity = 0;
             Location = new Point(Screen.PrimaryScreen.WorkingArea.Right, Screen.PrimaryScreen.WorkingArea.Bottom - Height - Theme.P(16));
-            show = new Anim(Place, 0.18f);
+            show = new Anim(Place, 0.45f);
             timer.Tick += (s, e) =>
             {
                 timer.Stop();
@@ -759,9 +759,14 @@ namespace Clipper
 
     static class Chiptune
     {
-        static System.Media.SoundPlayer player;
+        static System.Media.SoundPlayer[] players = { Make(330), Make(880) };
 
         public static void Play(bool success)
+        {
+            players[success ? 1 : 0].Play();
+        }
+
+        static System.Media.SoundPlayer Make(int pitch)
         {
             MemoryStream stream = new MemoryStream();
             BinaryWriter writer = new BinaryWriter(stream);
@@ -779,10 +784,11 @@ namespace Clipper
             writer.Write("data".ToCharArray());
             writer.Write(total * 2);
             for (int i = 0; i < total; i++)
-                writer.Write((short)(Math.Sin(2 * Math.PI * (success ? 880 : 330) * i / 22050) * Math.Sin(Math.PI * i / total) * 2200));
+                writer.Write((short)(Math.Sin(2 * Math.PI * pitch * i / 22050) * Math.Sin(Math.PI * i / total) * 2200));
             stream.Position = 0;
-            player = new System.Media.SoundPlayer(stream);
-            player.Play();
+            System.Media.SoundPlayer player = new System.Media.SoundPlayer(stream);
+            player.Load();
+            return player;
         }
     }
 
@@ -1019,18 +1025,15 @@ namespace Clipper
             });
         }
 
-        static Pill Picker(int flow, string fallback, string chosen, Action<string> picked)
+        static Pill Picker(Func<List<KeyValuePair<string, string>>> options, string label, Action<string> picked)
         {
-            List<KeyValuePair<string, string>> devices = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("", fallback) };
-            try { devices.AddRange(Mixer.Devices(flow)); }
-            catch (Exception error) { global::Clipper.Log.Add("Could not list devices: " + error.Message); }
             Pill pill = null;
-            pill = new Pill(devices.Where(device => device.Key == chosen).Select(device => device.Value).DefaultIfEmpty(fallback).First(), 300, () =>
+            pill = new Pill(label, 300, () =>
             {
                 ContextMenu menu = new ContextMenu();
-                foreach (var device in devices)
+                foreach (var entry in options())
                 {
-                    var option = device;
+                    var option = entry;
                     menu.MenuItems.Add(option.Value, (s, e) =>
                     {
                         pill.Text = option.Value;
@@ -1040,6 +1043,14 @@ namespace Clipper
                 menu.Show(pill, new Point(0, pill.Height));
             }) { BackColor = Theme.Surface };
             return pill;
+        }
+
+        static Pill Devices(int flow, string fallback, string chosen, Action<string> picked)
+        {
+            List<KeyValuePair<string, string>> devices = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("", fallback) };
+            try { devices.AddRange(Mixer.Devices(flow)); }
+            catch (Exception error) { global::Clipper.Log.Add("Could not list devices: " + error.Message); }
+            return Picker(() => devices, devices.Where(device => device.Key == chosen).Select(device => device.Value).DefaultIfEmpty(fallback).First(), picked);
         }
 
         Panel Options()
@@ -1084,8 +1095,20 @@ namespace Clipper
             var muted = new HashSet<string>(settings.Muted.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries), StringComparer.OrdinalIgnoreCase);
             var sound = new Toggle(settings.Sound);
             var startup = new Toggle(settings.Startup);
+            string only = settings.App;
+            var appSound = new Toggle(settings.AppSound);
+            List<KeyValuePair<string, string>> windows = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("", "Whole screen"), new KeyValuePair<string, string>("RobloxPlayerBeta", "Roblox") };
+            Pill source = Picker(() =>
+            {
+                foreach (Process found in Process.GetProcesses())
+                    if (found.MainWindowHandle != IntPtr.Zero && found.Id != Process.GetCurrentProcess().Id && !windows.Any(window => window.Key == found.ProcessName))
+                        windows.Add(new KeyValuePair<string, string>(found.ProcessName, found.ProcessName));
+                return windows;
+            }, only == "" ? "Whole screen" : only == "RobloxPlayerBeta" ? "Roblox" : only, id => only = id);
             var folder = new TextBox { Text = settings.Folder, Width = Theme.P(250), BackColor = Theme.Raised, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
 
+            add("Record", source);
+            add("Only that app's sound", appSound);
             add("Clip length", seconds);
             add("Resolution", height);
             add("Frame rate", fps);
@@ -1105,10 +1128,10 @@ namespace Clipper
                 into = sounds;
                 top = 0;
                 add("Record desktop sound", audio);
-                add("Output device", Picker(0, "All devices", output, id => output = id));
+                add("Output device", Devices(0, "All devices", output, id => output = id));
                 add("Desktop volume", volume);
                 add("Record microphone", mic);
-                add("Microphone", Picker(1, "Default", microphone, id => microphone = id));
+                add("Microphone", Devices(1, "Default", microphone, id => microphone = id));
                 add("Microphone volume", micVolume);
                 add("Audio delay", delay);
                 List<string> apps = new List<string> { "Discord", "Spotify" };
@@ -1146,6 +1169,8 @@ namespace Clipper
                 try
                 {
                     Directory.CreateDirectory(folder.Text);
+                    settings.App = only;
+                    settings.AppSound = appSound.Checked;
                     settings.Seconds = seconds.Value;
                     settings.Height = heights[height.Index];
                     settings.Fps = rates[fps.Index];

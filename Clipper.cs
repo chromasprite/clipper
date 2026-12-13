@@ -31,6 +31,8 @@ namespace Clipper
         public string Output = "";
         public string Microphone = "";
         public string Muted = "";
+        public string App = "";
+        public bool AppSound = true;
         public Keys Hotkey = Keys.F4;
         public string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Clips");
 
@@ -149,8 +151,23 @@ namespace Clipper
         static string buffer = Path.Combine(Settings.Root, "buffer");
         static string[] names = { "AMD graphics processing", "AMD graphics capture", "NVIDIA graphics capture", "AMD encoder with light CPU copy", "AMD encoder with CPU copy", "NVIDIA encoder with CPU copy", "Intel encoder", "CPU fallback" };
 
+        [StructLayout(LayoutKind.Sequential)]
+        struct Box
+        {
+            public int Left, Top, Right, Bottom;
+        }
+
+        [DllImport("user32.dll")]
+        static extern bool GetClientRect(IntPtr window, out Box box);
+
+        [DllImport("user32.dll")]
+        static extern bool IsIconic(IntPtr window);
+
         Settings settings;
         Process process;
+        IntPtr handle;
+        Size size;
+        bool waiting;
         Stopwatch uptime = new Stopwatch();
         Stopwatch progress = new Stopwatch();
         string latest;
@@ -168,12 +185,12 @@ namespace Clipper
 
         public string Status
         {
-            get { return failed ? "Recording failed" : stopped ? "Paused" : latest != null && progress.ElapsedMilliseconds < 4000 ? "Recording" : "Starting..."; }
+            get { return failed ? "Recording failed" : waiting && !stopped ? "Waiting for app" : stopped ? "Paused" : latest != null && progress.ElapsedMilliseconds < 4000 ? "Recording" : "Starting..."; }
         }
 
         public string Detail
         {
-            get { return stopped ? "" : names[mode] + "  |  " + Math.Min(Math.Max(0, Segments().Length - 1), settings.Seconds) + " of " + settings.Seconds + " seconds ready"; }
+            get { return stopped ? "" : waiting ? "Open " + settings.App + " to start recording" : names[mode] + "  |  " + Math.Min(Math.Max(0, Segments().Length - 1), settings.Seconds) + " of " + settings.Seconds + " seconds ready"; }
         }
 
         static string[] Segments()
@@ -192,26 +209,41 @@ namespace Clipper
             worked = false;
             stopped = false;
             failed = false;
+            size = Size.Empty;
             Launch();
+        }
+
+        Size Target()
+        {
+            Size source;
+            if (settings.App.Length > 0)
+            {
+                Box box;
+                GetClientRect(handle, out box);
+                source = new Size(Math.Max(2, box.Right), Math.Max(2, box.Bottom));
+            }
+            else
+                source = (settings.Screen > 0 && settings.Screen < Screen.AllScreens.Length ? Screen.AllScreens[settings.Screen] : Screen.PrimaryScreen).Bounds.Size;
+            int height = settings.Height > 0 && settings.Height < source.Height ? settings.Height : source.Height;
+            return new Size(source.Width * height / source.Height / 2 * 2, height / 2 * 2);
         }
 
         string Video()
         {
             Screen screen = settings.Screen > 0 && settings.Screen < Screen.AllScreens.Length ? Screen.AllScreens[settings.Screen] : Screen.PrimaryScreen;
-            bool scale = settings.Height > 0 && settings.Height < screen.Bounds.Height;
-            int width = scale ? screen.Bounds.Width * settings.Height / screen.Bounds.Height / 2 * 2 : screen.Bounds.Width;
-            int height = scale ? settings.Height : screen.Bounds.Height;
+            bool app = settings.App.Length > 0;
+            bool scale = !app && size.Height < screen.Bounds.Height;
             string audio = settings.HasSound ? "-itsoffset " + (settings.AudioDelay / 1000.0).ToString(System.Globalization.CultureInfo.InvariantCulture) + " -f s16le -ar 48000 -ac 2 -i pipe:0 " : "";
             string map = settings.HasSound ? " -map 0:a" : "";
             string amd = " -c:v h264_amf -usage transcoding -quality speed -rc cbr";
             string nvidia = " -c:v h264_nvenc -preset p4 -rc cbr";
-            string grab = "-filter_complex \"ddagrab=output_idx=" + settings.Screen + ":framerate=" + settings.Fps;
-            string direct = audio + grab + (scale ? ",scale_d3d11=width=" + width + ":height=" + height + ":format=nv12" : "") + "[v]\" -map \"[v]\"" + map;
-            string copied = audio + grab + ",hwdownload,format=bgra" + (scale ? ",scale=" + width + ":" + height : "");
+            string grab = "-filter_complex \"" + (app ? "gfxcapture=hwnd=" + handle.ToInt64() + ":max_framerate=" + settings.Fps + ":width=" + size.Width + ":height=" + size.Height + ":resize_mode=scale_aspect,fps=" + settings.Fps : "ddagrab=output_idx=" + settings.Screen + ":framerate=" + settings.Fps);
+            string direct = audio + grab + (scale ? ",scale_d3d11=width=" + size.Width + ":height=" + size.Height + ":format=nv12" : "") + "[v]\" -map \"[v]\"" + map;
+            string copied = audio + grab + ",hwdownload,format=bgra" + (scale ? ",scale=" + size.Width + ":" + size.Height : "");
             string output = "[v]\" -map \"[v]\"" + map;
             switch (mode)
             {
-                case 0: return audio + grab + ",vpp_amf=w=" + width + ":h=" + height + ":format=nv12" + output + amd;
+                case 0: return audio + grab + ",vpp_amf=w=" + size.Width + ":h=" + size.Height + ":format=nv12" + output + amd;
                 case 1: return direct + amd;
                 case 2: return direct + nvidia;
                 case 3: return copied + output + amd;
@@ -219,11 +251,28 @@ namespace Clipper
                 case 5: return copied + output + nvidia;
                 case 6: return copied + ",format=nv12" + output + " -c:v h264_qsv -preset veryfast";
             }
-            return audio + "-f gdigrab -framerate " + settings.Fps + " -offset_x " + screen.Bounds.X + " -offset_y " + screen.Bounds.Y + " -video_size " + screen.Bounds.Width + "x" + screen.Bounds.Height + " -i desktop -map " + (settings.HasSound ? "1:v" : "0:v") + map + (scale ? " -vf scale=" + width + ":" + height : "") + " -c:v libx264 -preset ultrafast -pix_fmt yuv420p";
+            if (app)
+                return copied + ",format=yuv420p" + output + " -c:v libx264 -preset ultrafast";
+            return audio + "-f gdigrab -framerate " + settings.Fps + " -offset_x " + screen.Bounds.X + " -offset_y " + screen.Bounds.Y + " -video_size " + screen.Bounds.Width + "x" + screen.Bounds.Height + " -i desktop -map " + (settings.HasSound ? "1:v" : "0:v") + map + (scale ? " -vf scale=" + size.Width + ":" + size.Height : "") + " -c:v libx264 -preset ultrafast -pix_fmt yuv420p";
         }
 
         void Launch()
         {
+            waiting = false;
+            if (settings.App.Length > 0)
+            {
+                handle = Window();
+                if (handle == IntPtr.Zero)
+                {
+                    waiting = true;
+                    return;
+                }
+            }
+            Size target = Target();
+            if (!size.IsEmpty && size != target)
+                foreach (string file in Segments())
+                    Delete(file);
+            size = target;
             string[] segments = Segments();
             process = new Process();
             process.StartInfo = new ProcessStartInfo(Ffmpeg)
@@ -250,9 +299,9 @@ namespace Clipper
             latest = null;
             if (settings.HasSound)
             {
-                Process target = process;
+                Process recording = process;
                 Settings current = settings;
-                new Thread(() => Mixer.Run(target, current)) { IsBackground = true }.Start();
+                new Thread(() => Mixer.Run(recording, current)) { IsBackground = true }.Start();
             }
         }
 
@@ -260,6 +309,12 @@ namespace Clipper
         {
             if (stopped)
                 return;
+            if (waiting)
+            {
+                if (Window() != IntPtr.Zero)
+                    Launch();
+                return;
+            }
             string[] segments = Segments();
             if (segments.Length > 0 && segments.Last() != latest && uptime.ElapsedMilliseconds > 1000)
             {
@@ -280,7 +335,7 @@ namespace Clipper
             if (process.HasExited)
             {
                 Log.Add("Recorder stopped with code " + process.ExitCode + ".");
-                if (!worked)
+                if (!worked && (settings.App.Length == 0 || Window() == handle))
                     mode++;
                 if (mode >= names.Length)
                 {
@@ -303,7 +358,7 @@ namespace Clipper
             catch (IOException) { }
         }
 
-        static long Size(string file)
+        static long Bytes(string file)
         {
             using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 return stream.Length;
@@ -312,7 +367,7 @@ namespace Clipper
         public string Save()
         {
             List<string> segments = Segments().ToList();
-            if (segments.Count > 0 && Size(segments.Last()) < 2000)
+            if (segments.Count > 0 && Bytes(segments.Last()) < 2000)
                 segments.RemoveAt(segments.Count - 1);
             if (segments.Count < 2)
                 throw new Exception("Nothing recorded yet.");
@@ -334,10 +389,26 @@ namespace Clipper
             }
         }
 
+        IntPtr Window()
+        {
+            return Process.GetProcessesByName(settings.App).Select(found => found.MainWindowHandle).FirstOrDefault(found => found != IntPtr.Zero && !IsIconic(found));
+        }
+
+        public static bool CanCaptureApps()
+        {
+            using (Process task = Process.Start(new ProcessStartInfo(Ffmpeg, "-hide_banner -h filter=gfxcapture") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true }))
+            {
+                string help = task.StandardOutput.ReadToEnd();
+                task.WaitForExit();
+                return help.Contains("hwnd");
+            }
+        }
+
         public void Stop()
         {
             stopped = true;
             failed = false;
+            waiting = false;
             if (process != null && !process.HasExited)
             {
                 process.Kill();
@@ -456,6 +527,16 @@ namespace Clipper
 
         void Apply()
         {
+            if (settings.App.Length > 0 && !Recorder.CanCaptureApps())
+            {
+                recorder.Stop();
+                if (MessageBox.Show("Recording a single app needs a newer video engine. Download it now? (about 200 MB)", "Clipper", MessageBoxButtons.YesNo) != DialogResult.Yes || !Program.Download("https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip") || !Recorder.CanCaptureApps())
+                {
+                    settings.App = "";
+                    settings.Save();
+                    Notify("Recording the whole screen instead.");
+                }
+            }
             try
             {
                 using (RegistryKey run = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
@@ -482,12 +563,15 @@ namespace Clipper
             bool audible = settings.Sound && (Mixer.Isolated || !settings.Audio);
             if (audible)
                 Chiptune.Play(true);
+            if (recorder.Ready > 0)
+                Toast.Pop("Clip saved");
             ThreadPool.QueueUserWorkItem(state =>
             {
                 string message;
                 try
                 {
-                    message = "Saved " + Path.GetFileName(recorder.Save());
+                    Log.Add("Saved " + Path.GetFileName(recorder.Save()));
+                    message = null;
                 }
                 catch (Exception error)
                 {
@@ -498,7 +582,8 @@ namespace Clipper
                 window.BeginInvoke((Action)(() =>
                 {
                     saving = false;
-                    Notify(message);
+                    if (message != null)
+                        Notify(message);
                     if (window.Visible)
                         window.LoadClips();
                 }));
@@ -540,7 +625,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 10;
+        public const int Version = 11;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 
@@ -549,8 +634,11 @@ namespace Clipper
 
         static bool Install()
         {
-            if (File.Exists(Recorder.Ffmpeg))
-                return true;
+            return File.Exists(Recorder.Ffmpeg) || Download("https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip");
+        }
+
+        public static bool Download(string url)
+        {
             string zip = Path.Combine(Settings.Root, "ffmpeg.zip");
             Exception failure = null;
             Directory.CreateDirectory(Settings.Root);
@@ -559,14 +647,14 @@ namespace Clipper
             {
                 var bar = new ProgressBar { Dock = DockStyle.Top, Height = 24 };
                 window.Controls.Add(bar);
-                window.Controls.Add(new Label { Text = "First-time setup: downloading the video engine...", Dock = DockStyle.Top });
+                window.Controls.Add(new Label { Text = "Downloading the video engine...", Dock = DockStyle.Top });
                 client.DownloadProgressChanged += (s, e) => bar.Value = e.ProgressPercentage;
                 client.DownloadFileCompleted += (s, e) =>
                 {
                     failure = e.Cancelled ? new Exception("Download cancelled.") : e.Error;
                     window.Close();
                 };
-                window.Shown += (s, e) => client.DownloadFileAsync(new Uri("https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"), zip);
+                window.Shown += (s, e) => client.DownloadFileAsync(new Uri(url), zip);
                 window.FormClosing += (s, e) => { if (client.IsBusy) client.CancelAsync(); };
                 window.ShowDialog();
                 if (client.IsBusy)
