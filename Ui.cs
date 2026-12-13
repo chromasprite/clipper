@@ -468,7 +468,7 @@ namespace Clipper
     {
         public List<ClipItem> Items = new List<ClipItem>();
         public ClipItem Selected;
-        public Action Activated, Renamed, Deleted, Located, Copied, External;
+        public Action Activated, Renamed, Deleted, Located, Copied, Uploaded, External;
         ContextMenu menu;
         Anim scroll, enter;
         ClipItem over;
@@ -484,6 +484,7 @@ namespace Clipper
                 new MenuItem("Rename", (s, e) => Renamed()),
                 new MenuItem("Delete", (s, e) => Deleted()),
                 new MenuItem("Copy for Discord", (s, e) => Copied()),
+                new MenuItem("Upload to Clipper Cloud", (s, e) => Uploaded()),
                 new MenuItem("Show in folder", (s, e) => Located()),
                 new MenuItem("Open externally", (s, e) => External())
             });
@@ -648,6 +649,7 @@ namespace Clipper
         System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 2600 };
         Anim show;
         string message;
+        float ratio = -1;
 
         Toast(string text)
         {
@@ -699,6 +701,21 @@ namespace Clipper
             Theme.Gradient(e.Graphics, new RectangleF(0, 0, Theme.P(6), Height), 0, 0);
             Theme.Write(e.Graphics, "Clipper", 10, Color.White, new RectangleF(Theme.P(20), Theme.P(10), Width - Theme.P(30), Theme.P(24)), StringAlignment.Near, FontStyle.Bold);
             Theme.Write(e.Graphics, message, 9, Theme.Muted, new RectangleF(Theme.P(20), Theme.P(34), Width - Theme.P(30), Theme.P(24)));
+            if (ratio >= 0)
+                Theme.Gradient(e.Graphics, new RectangleF(Theme.P(20), Height - Theme.P(9), (Width - Theme.P(36)) * ratio, Theme.P(4)), Theme.P(2), 0);
+        }
+
+        public static void Progress(string text, float amount)
+        {
+            if (current == null || current.IsDisposed || current.ratio < 0)
+                Pop(text);
+            if (current == null || current.IsDisposed)
+                return;
+            current.timer.Stop();
+            current.show.To(1);
+            current.message = text;
+            current.ratio = amount;
+            current.Invalidate();
         }
 
         public static void Pop(string text)
@@ -943,6 +960,8 @@ namespace Clipper
             gallery.Copied = () => Selected(path => Share.Copy(this, path));
             gallery.External = () => Selected(path => Process.Start(path));
             player.Copied = path => Share.Copy(this, path);
+            gallery.Uploaded = () => Selected(path => Cloud.Upload(this, settings, path));
+            player.Uploaded = path => Cloud.Upload(this, settings, path);
             player.Closed = () =>
             {
                 Show(panel, false);
@@ -1150,6 +1169,26 @@ namespace Clipper
             string only = settings.App;
             var appSound = new Toggle(settings.AppSound);
             var share = new Toggle(settings.Count);
+            var server = new TextBox { Text = settings.CloudUrl, Width = Theme.P(290), BackColor = Theme.Raised, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+            var token = new TextBox { Text = settings.CloudToken, Width = Theme.P(290), BackColor = Theme.Raised, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, UseSystemPasswordChar = true };
+            Pill storage = null;
+            storage = new Pill("Check storage", 290, () =>
+            {
+                Settings entered = new Settings { CloudUrl = server.Text, CloudToken = token.Text };
+                storage.Text = "Checking...";
+                ThreadPool.QueueUserWorkItem(state =>
+                {
+                    string result;
+                    try { result = Cloud.Storage(entered); }
+                    catch (Exception error)
+                    {
+                        global::Clipper.Log.Add("Storage check failed: " + error.Message);
+                        result = "Could not connect";
+                    }
+                    BeginInvoke((Action)(() => storage.Text = result));
+                });
+            }) { BackColor = Theme.Surface };
+            Panel online = new Panel { Dock = DockStyle.Fill, Visible = false };
             List<KeyValuePair<string, string>> windows = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("", "Whole screen"), new KeyValuePair<string, string>("RobloxPlayerBeta", "Roblox") };
             Pill source = Picker(() =>
             {
@@ -1205,17 +1244,24 @@ namespace Clipper
                     add("Record " + name, record);
                 }
             };
-            var tabs = new Segments(new[] { "General", "Audio" }, 0) { Dock = DockStyle.Top, BackColor = Theme.Back };
+            into = online;
+            top = 0;
+            add("Server address", server);
+            add("Upload key", token);
+            add("Storage", storage);
+            var tabs = new Segments(new[] { "General", "Audio", "Cloud" }, 0) { Dock = DockStyle.Top, BackColor = Theme.Back };
             tabs.MouseDown += (s, e) =>
             {
                 if (tabs.Index == 1 && !sounds.Visible)
                     build();
                 sounds.Visible = tabs.Index == 1;
                 list.Visible = tabs.Index == 0;
+                online.Visible = tabs.Index == 2;
             };
 
             panel.Controls.Add(list);
             panel.Controls.Add(sounds);
+            panel.Controls.Add(online);
             panel.Controls.Add(new Panel { Dock = DockStyle.Top, Height = Theme.P(12) });
             panel.Controls.Add(tabs);
             FlowLayoutPanel actions = Row(new Pill("Apply settings", 160, () =>
@@ -1241,6 +1287,8 @@ namespace Clipper
                     settings.Muted = string.Join("|", muted.ToArray());
                     settings.Sound = sound.Checked;
                     settings.Count = share.Checked;
+                    settings.CloudUrl = server.Text.Trim();
+                    settings.CloudToken = token.Text.Trim();
                     settings.Startup = startup.Checked;
                     settings.Folder = folder.Text;
                     settings.Save();

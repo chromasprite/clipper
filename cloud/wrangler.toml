@@ -1,0 +1,12 @@
+name = "clipper-cloud"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+
+[vars]
+BUCKET_NAME = "clipper-clips"
+MAX_BYTES = "1000000000"
+QUOTA_BYTES = "9500000000"
+
+[[r2_buckets]]
+binding = "CLIPS"
+bucket_name = "clipper-clips"
