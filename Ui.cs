@@ -1248,6 +1248,18 @@ namespace Clipper
             top = 0;
             add("Server address", server);
             add("Upload key", token);
+            add("No key yet?", new Pill("Make a new key", 290, () =>
+            {
+                if (token.Text != "" && MessageBox.Show("Replace the key that's already there?", "Clipper", MessageBoxButtons.YesNo) != DialogResult.Yes)
+                    return;
+                token.Text = Guid.NewGuid().ToString("N");
+                try
+                {
+                    Clipboard.SetText(token.Text);
+                    MessageBox.Show("Key copied. Add it to UPLOAD_TOKENS in Cloudflare, or send it to whoever runs the server. Then press Apply settings.", "Clipper");
+                }
+                catch (Exception error) { MessageBox.Show(error.Message, "Clipper"); }
+            }) { BackColor = Theme.Surface });
             add("Storage", storage);
             var tabs = new Segments(new[] { "General", "Audio", "Cloud" }, 0) { Dock = DockStyle.Top, BackColor = Theme.Back };
             tabs.MouseDown += (s, e) =>

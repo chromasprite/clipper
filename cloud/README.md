@@ -34,7 +34,7 @@ Menu names may differ slightly.
 | `R2_SECRET_ACCESS_KEY` | Secret | from step 4 |
 | `UPLOAD_TOKENS` | Secret | one key per person, separated by commas |
 
-Make each upload key in PowerShell with `[guid]::NewGuid().ToString("N")`. Keys shorter than 24 characters are ignored. To remove someone, delete their key.
+Make each upload key in Clipper with **Settings > Cloud > Make a new key**. Keys shorter than 24 characters are ignored. To remove someone, delete their key.
 
 9. In Clipper, open **Settings > Cloud**, paste the Worker address (`https://clipper-cloud.<your-name>.workers.dev`) and your key, then **Apply settings**.
 
