@@ -999,12 +999,38 @@ namespace Clipper
             });
         }
 
+        static Pill Picker(int flow, string fallback, string chosen, Action<string> picked)
+        {
+            List<KeyValuePair<string, string>> devices = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("", fallback) };
+            try { devices.AddRange(Mixer.Devices(flow)); }
+            catch (Exception error) { global::Clipper.Log.Add("Could not list devices: " + error.Message); }
+            Pill pill = null;
+            pill = new Pill(devices.Where(device => device.Key == chosen).Select(device => device.Value).DefaultIfEmpty(fallback).First(), 300, () =>
+            {
+                ContextMenu menu = new ContextMenu();
+                foreach (var device in devices)
+                {
+                    var option = device;
+                    menu.MenuItems.Add(option.Value, (s, e) =>
+                    {
+                        pill.Text = option.Value;
+                        picked(option.Key);
+                    });
+                }
+                menu.Show(pill, new Point(0, pill.Height));
+            }) { BackColor = Theme.Surface };
+            return pill;
+        }
+
         Panel Options()
         {
             Panel panel = new Panel();
             Panel list = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
             Theme.Dark(list);
+            Panel sounds = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Visible = false };
+            Theme.Dark(sounds);
             int top = 0;
+            Panel into = list;
             Action<string, Control> add = (label, control) =>
             {
                 Smooth back = new Smooth();
@@ -1016,7 +1042,7 @@ namespace Clipper
                 back.SetBounds(0, top, Theme.P(560), Theme.P(50));
                 control.Location = new Point(back.Width - control.Width - Theme.P(18), (back.Height - control.Height) / 2);
                 back.Controls.Add(control);
-                list.Controls.Add(back);
+                into.Controls.Add(back);
                 top += Theme.P(58);
             };
             int[] heights = { 720, 1080, 1440, 0 };
@@ -1030,6 +1056,12 @@ namespace Clipper
             var key = new KeyBox(settings.Hotkey, active => Capturing(active));
             var audio = new Toggle(settings.Audio);
             var delay = new Slider(settings.AudioDelay, -2000, 2000, 50, " ms");
+            var volume = new Slider(settings.Volume, 0, 200, 5, "%");
+            var mic = new Toggle(settings.Mic);
+            var micVolume = new Slider(settings.MicVolume, 0, 200, 5, "%");
+            string output = settings.Output;
+            string microphone = settings.Microphone;
+            var muted = new HashSet<string>(settings.Muted.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries), StringComparer.OrdinalIgnoreCase);
             var sound = new Toggle(settings.Sound);
             var startup = new Toggle(settings.Startup);
             var folder = new TextBox { Text = settings.Folder, Width = Theme.P(250), BackColor = Theme.Raised, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
@@ -1040,13 +1072,55 @@ namespace Clipper
             add("Video quality", bitrate);
             add("Monitor", screen);
             add("Clip hotkey", key);
-            add("Record desktop sound", audio);
-            add("Audio delay", delay);
             add("Save beep", sound);
             add("Start with Windows", startup);
             add("Save clips to", folder);
 
+            Action build = () =>
+            {
+                foreach (Control row in sounds.Controls)
+                    row.Controls.Clear();
+                sounds.Controls.Clear();
+                sounds.AutoScrollPosition = Point.Empty;
+                into = sounds;
+                top = 0;
+                add("Record desktop sound", audio);
+                add("Output device", Picker(0, "All devices", output, id => output = id));
+                add("Desktop volume", volume);
+                add("Record microphone", mic);
+                add("Microphone", Picker(1, "Default", microphone, id => microphone = id));
+                add("Microphone volume", micVolume);
+                add("Audio delay", delay);
+                List<string> apps = new List<string> { "Discord", "Spotify" };
+                try { apps.AddRange(Mixer.Apps()); }
+                catch (Exception error) { global::Clipper.Log.Add("Could not list apps: " + error.Message); }
+                foreach (string app in apps.Concat(muted).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
+                {
+                    string name = app;
+                    Toggle record = new Toggle(!muted.Contains(name));
+                    record.Click += (s, e) =>
+                    {
+                        if (record.Checked)
+                            muted.Remove(name);
+                        else
+                            muted.Add(name);
+                    };
+                    add("Record " + name, record);
+                }
+            };
+            var tabs = new Segments(new[] { "General", "Audio" }, 0) { Dock = DockStyle.Top, BackColor = Theme.Back };
+            tabs.MouseDown += (s, e) =>
+            {
+                if (tabs.Index == 1 && !sounds.Visible)
+                    build();
+                sounds.Visible = tabs.Index == 1;
+                list.Visible = tabs.Index == 0;
+            };
+
             panel.Controls.Add(list);
+            panel.Controls.Add(sounds);
+            panel.Controls.Add(new Panel { Dock = DockStyle.Top, Height = Theme.P(12) });
+            panel.Controls.Add(tabs);
             FlowLayoutPanel actions = Row(new Pill("Apply settings", 160, () =>
             {
                 try
@@ -1060,6 +1134,12 @@ namespace Clipper
                     settings.Hotkey = key.Key;
                     settings.Audio = audio.Checked;
                     settings.AudioDelay = delay.Value;
+                    settings.Volume = volume.Value;
+                    settings.Mic = mic.Checked;
+                    settings.MicVolume = micVolume.Value;
+                    settings.Output = output;
+                    settings.Microphone = microphone;
+                    settings.Muted = string.Join("|", muted.ToArray());
                     settings.Sound = sound.Checked;
                     settings.Startup = startup.Checked;
                     settings.Folder = folder.Text;

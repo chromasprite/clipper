@@ -25,10 +25,18 @@ namespace Clipper
         public bool Audio = true;
         public bool Sound = true;
         public bool Startup = true;
+        public bool Mic = false;
+        public int Volume = 100;
+        public int MicVolume = 100;
+        public string Output = "";
+        public string Microphone = "";
+        public string Muted = "";
         public Keys Hotkey = Keys.F4;
         public string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Clips");
 
         public static string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Clipper");
+
+        public bool HasSound { get { return Audio || Mic; } }
 
         public static string Describe(Keys key)
         {
@@ -87,152 +95,6 @@ namespace Clipper
         {
             lock (lines)
                 return string.Join(Environment.NewLine, lines.ToArray());
-        }
-    }
-
-    [StructLayout(LayoutKind.Sequential, Pack = 1)]
-    struct WaveFormat
-    {
-        public ushort Tag, Channels;
-        public uint Rate, BytesPerSecond;
-        public ushort BlockAlign, Bits, Size;
-    }
-
-    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
-    class DeviceEnumerator { }
-
-    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IDeviceEnumerator
-    {
-        void EnumAudioEndpoints(int flow, int mask, out IntPtr devices);
-        void GetDefaultAudioEndpoint(int flow, int role, out IDevice device);
-    }
-
-    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IDevice
-    {
-        void Activate(ref Guid id, int context, IntPtr parameters, [MarshalAs(UnmanagedType.IUnknown)] out object result);
-        void OpenPropertyStore(int access, out IntPtr store);
-        void GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
-    }
-
-    [ComImport, Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IAudioClient
-    {
-        void Initialize(int mode, int flags, long duration, long period, ref WaveFormat format, IntPtr session);
-        void GetBufferSize(out int frames);
-        void GetStreamLatency(out long latency);
-        void GetCurrentPadding(out int frames);
-        void IsFormatSupported(int mode, IntPtr format, out IntPtr closest);
-        void GetMixFormat(out IntPtr format);
-        void GetDevicePeriod(out long normal, out long minimum);
-        void Start();
-        void Stop();
-        void Reset();
-        void SetEventHandle(IntPtr handle);
-        void GetService(ref Guid id, [MarshalAs(UnmanagedType.IUnknown)] out object service);
-    }
-
-    [ComImport, Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface ICaptureClient
-    {
-        void GetBuffer(out IntPtr data, out int frames, out int flags, out long position, out long time);
-        void ReleaseBuffer(int frames);
-        void GetNextPacketSize(out int frames);
-    }
-
-    class Loopback
-    {
-        static IDevice Default()
-        {
-            IDevice device;
-            ((IDeviceEnumerator)new DeviceEnumerator()).GetDefaultAudioEndpoint(0, 0, out device);
-            return device;
-        }
-
-        static string Id(IDevice device)
-        {
-            string id;
-            device.GetId(out id);
-            return id;
-        }
-
-        public static void Run(Process target)
-        {
-            Stopwatch clock = Stopwatch.StartNew();
-            long written = 0;
-            byte[] silence = new byte[19200];
-            Stream output = target.StandardInput.BaseStream;
-            try
-            {
-                while (!target.HasExited)
-                {
-                    try
-                    {
-                        IDevice device = Default();
-                        string id = Id(device);
-                        Guid guid = typeof(IAudioClient).GUID;
-                        object service;
-                        device.Activate(ref guid, 23, IntPtr.Zero, out service);
-                        IAudioClient client = (IAudioClient)service;
-                        WaveFormat format = new WaveFormat { Tag = 1, Channels = 2, Rate = 48000, BytesPerSecond = 192000, BlockAlign = 4, Bits = 16 };
-                        client.Initialize(0, unchecked((int)0x88020000), 10000000, 0, ref format, IntPtr.Zero);
-                        guid = typeof(ICaptureClient).GUID;
-                        client.GetService(ref guid, out service);
-                        ICaptureClient capture = (ICaptureClient)service;
-                        client.Start();
-                        Stopwatch check = Stopwatch.StartNew();
-                        while (!target.HasExited)
-                        {
-                            int size;
-                            capture.GetNextPacketSize(out size);
-                            while (size > 0)
-                            {
-                                IntPtr data;
-                                int frames, flags;
-                                long position, time;
-                                capture.GetBuffer(out data, out frames, out flags, out position, out time);
-                                byte[] buffer = new byte[frames * 4];
-                                if ((flags & 2) == 0)
-                                    Marshal.Copy(data, buffer, 0, buffer.Length);
-                                capture.ReleaseBuffer(frames);
-                                output.Write(buffer, 0, buffer.Length);
-                                written += frames;
-                                capture.GetNextPacketSize(out size);
-                            }
-                            while (clock.ElapsedMilliseconds * 48 - written > 2400)
-                            {
-                                output.Write(silence, 0, 5760);
-                                written += 1440;
-                            }
-                            output.Flush();
-                            if (check.ElapsedMilliseconds > 2000)
-                            {
-                                if (Id(Default()) != id)
-                                    break;
-                                check.Restart();
-                            }
-                            Thread.Sleep(10);
-                        }
-                        client.Stop();
-                    }
-                    catch (Exception error)
-                    {
-                        if (error is IOException || error is ObjectDisposedException)
-                            throw;
-                        Log.Add("Desktop sound unavailable: " + error.Message);
-                        while (clock.ElapsedMilliseconds * 48 > written)
-                        {
-                            output.Write(silence, 0, silence.Length);
-                            written += 4800;
-                        }
-                        output.Flush();
-                        Thread.Sleep(100);
-                    }
-                }
-            }
-            catch (IOException) { }
-            catch (InvalidOperationException) { }
         }
     }
 
@@ -339,8 +201,8 @@ namespace Clipper
             bool scale = settings.Height > 0 && settings.Height < screen.Bounds.Height;
             int width = scale ? screen.Bounds.Width * settings.Height / screen.Bounds.Height / 2 * 2 : screen.Bounds.Width;
             int height = scale ? settings.Height : screen.Bounds.Height;
-            string audio = settings.Audio ? "-itsoffset " + (settings.AudioDelay / 1000.0).ToString(System.Globalization.CultureInfo.InvariantCulture) + " -f s16le -ar 48000 -ac 2 -i pipe:0 " : "";
-            string map = settings.Audio ? " -map 0:a" : "";
+            string audio = settings.HasSound ? "-itsoffset " + (settings.AudioDelay / 1000.0).ToString(System.Globalization.CultureInfo.InvariantCulture) + " -f s16le -ar 48000 -ac 2 -i pipe:0 " : "";
+            string map = settings.HasSound ? " -map 0:a" : "";
             string amd = " -c:v h264_amf -usage transcoding -quality speed -rc cbr";
             string nvidia = " -c:v h264_nvenc -preset p4 -rc cbr";
             string grab = "-filter_complex \"ddagrab=output_idx=" + settings.Screen + ":framerate=" + settings.Fps;
@@ -357,7 +219,7 @@ namespace Clipper
                 case 5: return copied + output + nvidia;
                 case 6: return copied + ",format=nv12" + output + " -c:v h264_qsv -preset veryfast";
             }
-            return audio + "-f gdigrab -framerate " + settings.Fps + " -offset_x " + screen.Bounds.X + " -offset_y " + screen.Bounds.Y + " -video_size " + screen.Bounds.Width + "x" + screen.Bounds.Height + " -i desktop -map " + (settings.Audio ? "1:v" : "0:v") + map + (scale ? " -vf scale=" + width + ":" + height : "") + " -c:v libx264 -preset ultrafast -pix_fmt yuv420p";
+            return audio + "-f gdigrab -framerate " + settings.Fps + " -offset_x " + screen.Bounds.X + " -offset_y " + screen.Bounds.Y + " -video_size " + screen.Bounds.Width + "x" + screen.Bounds.Height + " -i desktop -map " + (settings.HasSound ? "1:v" : "0:v") + map + (scale ? " -vf scale=" + width + ":" + height : "") + " -c:v libx264 -preset ultrafast -pix_fmt yuv420p";
         }
 
         void Launch()
@@ -366,7 +228,7 @@ namespace Clipper
             process = new Process();
             process.StartInfo = new ProcessStartInfo(Ffmpeg)
             {
-                Arguments = "-hide_banner -loglevel warning " + Video() + " -b:v " + settings.Bitrate + "M -g " + settings.Fps + " -bsf:v dump_extra" + (settings.Audio ? " -c:a aac -b:a 160k" : "") + " -f segment -segment_time 1 -segment_format mpegts -reset_timestamps 1 -segment_start_number " + (segments.Length == 0 ? 0 : int.Parse(Path.GetFileNameWithoutExtension(segments.Last()).Substring(3)) + 1) + " seg%08d.ts",
+                Arguments = "-hide_banner -loglevel warning " + Video() + " -b:v " + settings.Bitrate + "M -g " + settings.Fps + " -bsf:v dump_extra" + (settings.HasSound ? " -c:a aac -b:a 192k" : "") + " -f segment -segment_time 1 -segment_format mpegts -reset_timestamps 1 -segment_start_number " + (segments.Length == 0 ? 0 : int.Parse(Path.GetFileNameWithoutExtension(segments.Last()).Substring(3)) + 1) + " seg%08d.ts",
                 WorkingDirectory = buffer,
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -386,10 +248,11 @@ namespace Clipper
             uptime.Restart();
             progress.Restart();
             latest = null;
-            if (settings.Audio)
+            if (settings.HasSound)
             {
                 Process target = process;
-                new Thread(() => Loopback.Run(target)) { IsBackground = true }.Start();
+                Settings current = settings;
+                new Thread(() => Mixer.Run(target, current)) { IsBackground = true }.Start();
             }
         }
 
@@ -616,7 +479,8 @@ namespace Clipper
             if (saving)
                 return;
             saving = true;
-            if (settings.Sound)
+            bool audible = settings.Sound && (Mixer.Isolated || !settings.Audio);
+            if (audible)
                 Chiptune.Play(true);
             ThreadPool.QueueUserWorkItem(state =>
             {
@@ -628,7 +492,7 @@ namespace Clipper
                 catch (Exception error)
                 {
                     message = "Clip failed: " + error.Message;
-                    if (settings.Sound)
+                    if (audible)
                         Chiptune.Play(false);
                 }
                 window.BeginInvoke((Action)(() =>
@@ -676,7 +540,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 7;
+        public const int Version = 8;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 
