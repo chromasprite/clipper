@@ -487,6 +487,15 @@ namespace Clipper
             timer.Start();
             if (!hidden)
                 Reveal(0);
+            ThreadPool.QueueUserWorkItem(state =>
+            {
+                try
+                {
+                    if (Program.Newer())
+                        window.BeginInvoke((Action)Upgrade);
+                }
+                catch (Exception error) { Log.Add("Update check failed: " + error.Message); }
+            });
         }
 
         void Reveal(int page)
@@ -596,7 +605,7 @@ namespace Clipper
             {
                 using (var client = new WebClient())
                 {
-                    if (int.Parse(client.DownloadString(Program.Source + "version.txt?t=" + DateTime.Now.Ticks).Trim()) <= Program.Version)
+                    if (!Program.Newer())
                     {
                         MessageBox.Show("You have version " + Program.Version + ", the newest one GitHub is offering.", "Clipper");
                         return;
@@ -625,7 +634,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 11;
+        public const int Version = 12;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 
@@ -635,6 +644,12 @@ namespace Clipper
         static bool Install()
         {
             return File.Exists(Recorder.Ffmpeg) || Download("https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip");
+        }
+
+        public static bool Newer()
+        {
+            using (var client = new WebClient())
+                return int.Parse(client.DownloadString(Source + "version.txt?t=" + DateTime.Now.Ticks).Trim()) > Version;
         }
 
         public static bool Download(string url)
