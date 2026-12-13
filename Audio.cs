@@ -231,6 +231,10 @@ namespace Clipper
 
         public void Mix(int[] mix)
         {
+            if (pending.Count > 24000)
+                pending.RemoveRange(0, 2);
+            else if (pending.Count > 1 && pending.Count < 5760)
+                pending.InsertRange(0, pending.GetRange(0, 2));
             int count = Math.Min(mix.Length, pending.Count);
             for (int i = 0; i < count; i++)
                 mix[i] += (int)(pending[i] * gain);

@@ -640,7 +640,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 18;
+        public const int Version = 19;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 
