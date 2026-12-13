@@ -343,7 +343,7 @@ namespace Clipper
 
     class Nav : Smooth
     {
-        string[] items = { "Home", "Library", "Settings" };
+        string[] items = { "Library", "Settings" };
         Anim slide;
         int over = -1;
         int selected;
@@ -438,14 +438,14 @@ namespace Clipper
             Theme.Fill(e.Graphics, new RectangleF(0, 0, Width - 1, Height - 1), Theme.P(18), Theme.Surface);
             float wave = state == "Recording" ? clock.ElapsedMilliseconds % 1600 / 1600f : 1;
             using (var ring = new SolidBrush(Color.FromArgb((int)(110 * (1 - wave)), color)))
-                e.Graphics.FillEllipse(ring, Theme.P(50) - Theme.P(10 + 20 * wave), Theme.P(52) - Theme.P(10 + 20 * wave), Theme.P(20 + 40 * wave), Theme.P(20 + 40 * wave));
+                e.Graphics.FillEllipse(ring, Theme.P(50) - Theme.P(10 + 20 * wave), Theme.P(46) - Theme.P(10 + 20 * wave), Theme.P(20 + 40 * wave), Theme.P(20 + 40 * wave));
             using (var dot = new SolidBrush(color))
-                e.Graphics.FillEllipse(dot, Theme.P(40), Theme.P(42), Theme.P(20), Theme.P(20));
-            Theme.Write(e.Graphics, state, 22, Color.White, new RectangleF(Theme.P(90), Theme.P(20), Width - Theme.P(110), Theme.P(44)), StringAlignment.Near, FontStyle.Bold);
-            Theme.Write(e.Graphics, detail, 10, Theme.Muted, new RectangleF(Theme.P(92), Theme.P(64), Width - Theme.P(110), Theme.P(24)));
-            Theme.Fill(e.Graphics, new RectangleF(Theme.P(30), Height - Theme.P(30), Width - Theme.P(60), Theme.P(8)), Theme.P(4), Theme.Raised);
+                e.Graphics.FillEllipse(dot, Theme.P(40), Theme.P(36), Theme.P(20), Theme.P(20));
+            Theme.Write(e.Graphics, state, 18, Color.White, new RectangleF(Theme.P(90), Theme.P(14), Width - Theme.P(110), Theme.P(38)), StringAlignment.Near, FontStyle.Bold);
+            Theme.Write(e.Graphics, detail, 10, Theme.Muted, new RectangleF(Theme.P(92), Theme.P(52), Width - Theme.P(110), Theme.P(22)));
+            Theme.Fill(e.Graphics, new RectangleF(Theme.P(30), Height - Theme.P(22), Width - Theme.P(60), Theme.P(6)), Theme.P(3), Theme.Raised);
             if (fill.Value > 0.01f)
-                Theme.Gradient(e.Graphics, new RectangleF(Theme.P(30), Height - Theme.P(30), (Width - Theme.P(60)) * fill.Value, Theme.P(8)), Theme.P(4), 0);
+                Theme.Gradient(e.Graphics, new RectangleF(Theme.P(30), Height - Theme.P(22), (Width - Theme.P(60)) * fill.Value, Theme.P(6)), Theme.P(3), 0);
         }
     }
 
@@ -460,7 +460,8 @@ namespace Clipper
     {
         public List<ClipItem> Items = new List<ClipItem>();
         public ClipItem Selected;
-        public Action Activated;
+        public Action Activated, Renamed, Deleted, Located;
+        ContextMenu menu;
         Anim scroll, enter;
         ClipItem over;
 
@@ -469,6 +470,13 @@ namespace Clipper
             scroll = new Anim(Invalidate);
             enter = new Anim(Invalidate, 0.14f);
             SetStyle(ControlStyles.Selectable, true);
+            menu = new ContextMenu(new[]
+            {
+                new MenuItem("Play", (s, e) => Activated()),
+                new MenuItem("Rename", (s, e) => Renamed()),
+                new MenuItem("Delete", (s, e) => Deleted()),
+                new MenuItem("Show in folder", (s, e) => Located())
+            });
         }
 
         public void Reset()
@@ -490,6 +498,22 @@ namespace Clipper
             float width = (Width - Theme.P(14) * (Columns - 1f)) / Columns;
             float height = width * 9 / 16 + Theme.P(58);
             return new RectangleF(index % Columns * (width + Theme.P(14)), index / Columns * (height + Theme.P(14)) - scroll.Value + Theme.P(4), width, height);
+        }
+
+        RectangleF Chip(RectangleF card, int index)
+        {
+            return new RectangleF(card.Right - Theme.P(158 - index * 74), card.Y + Theme.P(14), Theme.P(68), Theme.P(26));
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (Selected != null && e.KeyCode == Keys.F2)
+                Renamed();
+            else if (Selected != null && e.KeyCode == Keys.Delete)
+                Deleted();
+            else if (Selected != null && e.KeyCode == Keys.Enter)
+                Activated();
+            base.OnKeyDown(e);
         }
 
         ClipItem Hit(Point point)
@@ -532,12 +556,23 @@ namespace Clipper
             Focus();
             Selected = Hit(e.Location);
             Invalidate();
+            if (Selected != null)
+            {
+                RectangleF card = Area(Items.IndexOf(Selected));
+                card.Offset(0, -Selected.Hover.Value * Theme.P(4));
+                if (e.Button == MouseButtons.Right)
+                    menu.Show(this, e.Location);
+                else if (Chip(card, 0).Contains(e.Location))
+                    Renamed();
+                else if (Chip(card, 1).Contains(e.Location))
+                    Deleted();
+            }
             base.OnMouseDown(e);
         }
 
         protected override void OnMouseDoubleClick(MouseEventArgs e)
         {
-            if (Selected != null)
+            if (Selected != null && e.Button == MouseButtons.Left)
                 Activated();
             base.OnMouseDoubleClick(e);
         }
@@ -572,6 +607,11 @@ namespace Clipper
                         e.Graphics.FillEllipse(circle, x - Theme.P(22), y - Theme.P(22), Theme.P(44), Theme.P(44));
                     using (var play = new SolidBrush(Color.FromArgb((int)(255 * item.Hover.Value), Color.White)))
                         e.Graphics.FillPolygon(play, new[] { new PointF(x - Theme.P(6), y - Theme.P(10)), new PointF(x + Theme.P(11), y), new PointF(x - Theme.P(6), y + Theme.P(10)) });
+                }
+                for (int chip = 0; chip < 2 && item.Hover.Value > 0.02f; chip++)
+                {
+                    Theme.Fill(e.Graphics, Chip(card, chip), Theme.P(8), Color.FromArgb((int)(220 * item.Hover.Value), chip == 0 ? Theme.Raised : Theme.Accent));
+                    Theme.Write(e.Graphics, chip == 0 ? "Rename" : "Delete", 8.5f, Color.FromArgb((int)(255 * item.Hover.Value), Color.White), Chip(card, chip), StringAlignment.Center);
                 }
                 Theme.Write(e.Graphics, item.Name, 9.5f, Color.White, new RectangleF(card.X + Theme.P(8), picture.Bottom + Theme.P(4), card.Width - Theme.P(16), Theme.P(22)));
                 Theme.Write(e.Graphics, item.Info, 8.5f, Theme.Muted, new RectangleF(card.X + Theme.P(8), picture.Bottom + Theme.P(24), card.Width - Theme.P(16), Theme.P(20)));
@@ -664,6 +704,64 @@ namespace Clipper
         }
     }
 
+    class KeyBox : Pill
+    {
+        public Keys Key;
+        public Action<bool> Capturing;
+        bool listening;
+
+        public KeyBox(Keys key, Action<bool> capturing) : base(Settings.Describe(key), 200, () => { })
+        {
+            Key = key;
+            Capturing = capturing;
+            BackColor = Theme.Surface;
+            SetStyle(ControlStyles.Selectable, true);
+        }
+
+        void Finish(Keys key)
+        {
+            listening = false;
+            Key = key;
+            Text = Settings.Describe(key);
+            Capturing(false);
+        }
+
+        protected override void OnClick(EventArgs e)
+        {
+            listening = true;
+            Text = "Press any keys...";
+            Capturing(true);
+            Focus();
+            base.OnClick(e);
+        }
+
+        protected override bool ProcessCmdKey(ref Message message, Keys data)
+        {
+            Keys code = data & Keys.KeyCode;
+            if (!listening)
+                return base.ProcessCmdKey(ref message, data);
+            if (code == Keys.Escape)
+                Finish(Key);
+            else if (code != Keys.ControlKey && code != Keys.ShiftKey && code != Keys.Menu && code != Keys.LWin && code != Keys.RWin)
+                Finish(data);
+            return true;
+        }
+
+        protected override void OnKeyUp(KeyEventArgs e)
+        {
+            if (listening && e.KeyCode == Keys.PrintScreen)
+                Finish(e.KeyData);
+            base.OnKeyUp(e);
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            if (listening)
+                Finish(Key);
+            base.OnLostFocus(e);
+        }
+    }
+
     static class Chiptune
     {
         static System.Media.SoundPlayer player;
@@ -711,11 +809,12 @@ namespace Clipper
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         static extern int SHFileOperation(ref FileOperation operation);
 
-        public Action Clip = delegate { };
         public Action Toggle = delegate { };
         public Action Apply = delegate { };
         public Action Quit = delegate { };
         public Action Upgrade = delegate { };
+        public Action Save = delegate { };
+        public Action<bool> Capturing = delegate { };
 
         Settings settings;
         Nav nav = new Nav();
@@ -723,11 +822,9 @@ namespace Clipper
         List<Panel> pages = new List<Panel>();
         StatusCard card = new StatusCard();
         Pill toggle;
-        TextBox log = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None, BackColor = Theme.Surface, ForeColor = Theme.Muted };
         Gallery gallery = new Gallery();
         Anim slide;
         int page;
-        int version = -1;
         int generation;
 
         public MainForm(Settings current)
@@ -738,10 +835,9 @@ namespace Clipper
             BackColor = Theme.Back;
             ForeColor = Color.White;
             ClientSize = new Size(Theme.P(980), Theme.P(680));
-            MinimumSize = new Size(Theme.P(820), Theme.P(560));
+            MinimumSize = new Size(Theme.P(900), Theme.P(560));
             StartPosition = FormStartPosition.CenterScreen;
             Theme.Dark(this);
-            Theme.Dark(log);
             slide = new Anim(Place);
 
             nav.Dock = DockStyle.Left;
@@ -752,7 +848,6 @@ namespace Clipper
             Controls.Add(host);
             Controls.Add(nav);
 
-            pages.Add(Home());
             pages.Add(Library());
             pages.Add(Options());
             foreach (Panel panel in pages)
@@ -783,7 +878,7 @@ namespace Clipper
                 nav.Select(index);
                 card.Pulsing = Visible && index == 0;
             }
-            if (index == 1)
+            if (index == 0 && IsHandleCreated)
                 LoadClips();
         }
 
@@ -794,39 +889,12 @@ namespace Clipper
             return row;
         }
 
-        Panel Home()
-        {
-            Panel panel = new Panel();
-            card.Dock = DockStyle.Top;
-            card.Height = Theme.P(140);
-            toggle = new Pill("Pause recording", 160, () => Toggle());
-            Panel frame = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(Theme.P(14)) };
-            log.Dock = DockStyle.Fill;
-            log.Font = new Font("Consolas", 9);
-            frame.Controls.Add(log);
-            panel.Controls.Add(frame);
-            panel.Controls.Add(Row(new Pill("Save clip", 130, () => Clip()) { Primary = true }, toggle, new Pill("Copy log", 110, () =>
-            {
-                if (global::Clipper.Log.Text().Length > 0)
-                    Clipboard.SetText(global::Clipper.Log.Text());
-            }), new Pill("Check for updates", 170, () => Upgrade())));
-            panel.Controls.Add(card);
-            return panel;
-        }
-
         public void ShowStatus(string state, string info, bool active, float ratio)
         {
             card.Set(state, info, ratio);
-            string label = active ? "Pause recording" : "Start recording";
+            string label = active ? "Pause" : "Record";
             if (toggle.Text != label)
                 toggle.Text = label;
-            if (version != global::Clipper.Log.Version)
-            {
-                version = global::Clipper.Log.Version;
-                log.Text = global::Clipper.Log.Text();
-                log.SelectionStart = log.TextLength;
-                log.ScrollToCaret();
-            }
         }
 
         Panel Library()
@@ -834,13 +902,23 @@ namespace Clipper
             Panel panel = new Panel();
             gallery.Dock = DockStyle.Fill;
             gallery.Activated = () => Selected(path => Process.Start(path));
+            gallery.Renamed = () => Selected(Rename);
+            gallery.Deleted = () => Selected(Recycle);
+            gallery.Located = () => Selected(path => Process.Start("explorer.exe", "/select,\"" + path + "\""));
+            card.Dock = DockStyle.Top;
+            card.Height = Theme.P(108);
+            toggle = new Pill("Pause", 110, () => Toggle());
             panel.Controls.Add(gallery);
             panel.Controls.Add(Row(
-                new Pill("Play", 90, () => Selected(path => Process.Start(path))) { Primary = true },
-                new Pill("Rename", 100, () => Selected(Rename)),
-                new Pill("Delete", 90, () => Selected(Recycle)),
-                new Pill("Show in folder", 140, () => Selected(path => Process.Start("explorer.exe", "/select,\"" + path + "\""))),
+                new Pill("Save clip", 120, () => Save()) { Primary = true },
+                toggle,
+                new Pill("Open folder", 130, () =>
+                {
+                    Directory.CreateDirectory(settings.Folder);
+                    Process.Start(settings.Folder);
+                }),
                 new Pill("Refresh", 100, LoadClips)));
+            panel.Controls.Add(card);
             return panel;
         }
 
@@ -944,17 +1022,13 @@ namespace Clipper
             };
             int[] heights = { 720, 1080, 1440, 0 };
             int[] rates = { 30, 60, 120 };
-            Keys[] keys = { Keys.F1, Keys.F2, Keys.F3, Keys.F4, Keys.F5, Keys.F6, Keys.F7, Keys.F8, Keys.F9, Keys.F10, Keys.F11, Keys.Insert, Keys.Home, Keys.End, Keys.PageUp, Keys.PageDown, Keys.Pause, Keys.Scroll };
-            Keys chosen = settings.Hotkey;
 
             var seconds = new Slider(settings.Seconds, 5, 600, 5, " s");
             var height = new Segments(new[] { "720p", "1080p", "1440p", "Native" }, Array.IndexOf(heights, settings.Height));
             var fps = new Segments(new[] { "30", "60", "120" }, Array.IndexOf(rates, settings.Fps));
             var bitrate = new Slider(settings.Bitrate, 2, 100, 1, " Mbps");
             var screen = new Segments(Enumerable.Range(0, Screen.AllScreens.Length).Select(i => i == 0 ? "Main" : "Screen " + i).ToArray(), settings.Screen);
-            var key = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = Theme.Raised, ForeColor = Color.White, Width = Theme.P(130) };
-            key.Items.AddRange(keys.Cast<object>().ToArray());
-            key.SelectedItem = chosen;
+            var key = new KeyBox(settings.Hotkey, active => Capturing(active));
             var audio = new Toggle(settings.Audio);
             var delay = new Slider(settings.AudioDelay, -2000, 2000, 50, " ms");
             var sound = new Toggle(settings.Sound);
@@ -984,7 +1058,7 @@ namespace Clipper
                     settings.Fps = rates[fps.Index];
                     settings.Bitrate = bitrate.Value;
                     settings.Screen = screen.Index;
-                    settings.Hotkey = key.SelectedItem == null ? chosen : (Keys)key.SelectedItem;
+                    settings.Hotkey = key.Key;
                     settings.Audio = audio.Checked;
                     settings.AudioDelay = delay.Value;
                     settings.Sound = sound.Checked;
@@ -1000,7 +1074,11 @@ namespace Clipper
                 using (var dialog = new FolderBrowserDialog { SelectedPath = folder.Text })
                     if (dialog.ShowDialog() == DialogResult.OK)
                         folder.Text = dialog.SelectedPath;
-            }), new Pill("Test beep", 110, () => Chiptune.Play(true)));
+            }), new Pill("Test beep", 110, () => Chiptune.Play(true)), new Pill("Updates", 100, () => Upgrade()), new Pill("Copy log", 100, () =>
+            {
+                if (global::Clipper.Log.Text().Length > 0)
+                    Clipboard.SetText(global::Clipper.Log.Text());
+            }));
             actions.Dock = DockStyle.Bottom;
             panel.Controls.Add(actions);
             return panel;
@@ -1012,6 +1090,8 @@ namespace Clipper
             {
                 e.Cancel = true;
                 Hide();
+                generation++;
+                gallery.Reset();
             }
             base.OnFormClosing(e);
         }

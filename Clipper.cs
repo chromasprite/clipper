@@ -30,6 +30,12 @@ namespace Clipper
 
         public static string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Clipper");
 
+        public static string Describe(Keys key)
+        {
+            Keys code = key & Keys.KeyCode;
+            return ((key & Keys.Control) != 0 ? "Ctrl + " : "") + ((key & Keys.Alt) != 0 ? "Alt + " : "") + ((key & Keys.Shift) != 0 ? "Shift + " : "") + (code >= Keys.D0 && code <= Keys.D9 ? ((char)code).ToString() : code.ToString());
+        }
+
         public static Settings Load()
         {
             Settings settings = new Settings();
@@ -279,7 +285,7 @@ namespace Clipper
     {
         public static string Ffmpeg = Path.Combine(Settings.Root, "ffmpeg.exe");
         static string buffer = Path.Combine(Settings.Root, "buffer");
-        static string[] names = { "AMD graphics processing", "AMD graphics capture", "AMD encoder with light CPU copy", "AMD encoder with CPU copy", "CPU fallback" };
+        static string[] names = { "AMD graphics processing", "AMD graphics capture", "NVIDIA graphics capture", "AMD encoder with light CPU copy", "AMD encoder with CPU copy", "NVIDIA encoder with CPU copy", "Intel encoder", "CPU fallback" };
 
         Settings settings;
         Process process;
@@ -335,14 +341,22 @@ namespace Clipper
             int height = scale ? settings.Height : screen.Bounds.Height;
             string audio = settings.Audio ? "-itsoffset " + (settings.AudioDelay / 1000.0).ToString(System.Globalization.CultureInfo.InvariantCulture) + " -f s16le -ar 48000 -ac 2 -i pipe:0 " : "";
             string map = settings.Audio ? " -map 0:a" : "";
-            string encoder = " -c:v h264_amf -usage transcoding -quality speed -rc cbr";
+            string amd = " -c:v h264_amf -usage transcoding -quality speed -rc cbr";
+            string nvidia = " -c:v h264_nvenc -preset p4 -rc cbr";
             string grab = "-filter_complex \"ddagrab=output_idx=" + settings.Screen + ":framerate=" + settings.Fps;
-            if (mode == 0)
-                return audio + grab + ",vpp_amf=w=" + width + ":h=" + height + ":format=nv12[v]\" -map \"[v]\"" + map + encoder;
-            if (mode == 1)
-                return audio + grab + (scale ? ",scale_d3d11=width=" + width + ":height=" + height + ":format=nv12" : "") + "[v]\" -map \"[v]\"" + map + encoder;
-            if (mode == 2 || mode == 3)
-                return audio + grab + ",hwdownload,format=bgra" + (scale ? ",scale=" + width + ":" + height : "") + (mode == 3 ? ",format=nv12" : "") + "[v]\" -map \"[v]\"" + map + encoder;
+            string direct = audio + grab + (scale ? ",scale_d3d11=width=" + width + ":height=" + height + ":format=nv12" : "") + "[v]\" -map \"[v]\"" + map;
+            string copied = audio + grab + ",hwdownload,format=bgra" + (scale ? ",scale=" + width + ":" + height : "");
+            string output = "[v]\" -map \"[v]\"" + map;
+            switch (mode)
+            {
+                case 0: return audio + grab + ",vpp_amf=w=" + width + ":h=" + height + ":format=nv12" + output + amd;
+                case 1: return direct + amd;
+                case 2: return direct + nvidia;
+                case 3: return copied + output + amd;
+                case 4: return copied + ",format=nv12" + output + amd;
+                case 5: return copied + output + nvidia;
+                case 6: return copied + ",format=nv12" + output + " -c:v h264_qsv -preset veryfast";
+            }
             return audio + "-f gdigrab -framerate " + settings.Fps + " -offset_x " + screen.Bounds.X + " -offset_y " + screen.Bounds.Y + " -video_size " + screen.Bounds.Width + "x" + screen.Bounds.Height + " -i desktop -map " + (settings.Audio ? "1:v" : "0:v") + map + (scale ? " -vf scale=" + width + ":" + height : "") + " -c:v libx264 -preset ultrafast -pix_fmt yuv420p";
         }
 
@@ -487,7 +501,12 @@ namespace Clipper
         public bool Register(Keys key)
         {
             UnregisterHotKey(Handle, 1);
-            return RegisterHotKey(Handle, 1, 0x4000, (int)key);
+            return RegisterHotKey(Handle, 1, 0x4000 | ((key & Keys.Alt) != 0 ? 1 : 0) | ((key & Keys.Control) != 0 ? 2 : 0) | ((key & Keys.Shift) != 0 ? 4 : 0), (int)(key & Keys.KeyCode));
+        }
+
+        public void Release()
+        {
+            UnregisterHotKey(Handle, 1);
         }
 
         protected override void WndProc(ref Message message)
@@ -510,14 +529,20 @@ namespace Clipper
 
         public App(EventWaitHandle wake, bool hidden)
         {
-            window = new MainForm(settings) { Clip = Clip, Toggle = Toggle, Apply = Apply, Quit = Quit, Upgrade = Upgrade };
+            window = new MainForm(settings) { Toggle = Toggle, Apply = Apply, Quit = Quit, Upgrade = Upgrade, Save = Clip, Capturing = active =>
+            {
+                if (active)
+                    hotkey.Release();
+                else
+                    hotkey.Register(settings.Hotkey);
+            } };
             IntPtr handle = window.Handle;
             window.Icon = tray.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             tray.ContextMenu = new ContextMenu(new[]
             {
                 new MenuItem("Open Clipper", (s, e) => Reveal(0)),
                 new MenuItem("Save clip", (s, e) => Clip()),
-                new MenuItem("Clip library", (s, e) => Reveal(1)),
+                new MenuItem("Settings", (s, e) => Reveal(1)),
                 new MenuItem("Exit", (s, e) => Quit())
             });
             tray.DoubleClick += (s, e) => Reveal(0);
@@ -581,9 +606,9 @@ namespace Clipper
             catch (Exception error) { Log.Add("Could not set startup: " + error.Message); }
             Record();
             if (hotkey.Register(settings.Hotkey))
-                Log.Add("Press " + settings.Hotkey + " to save the last " + settings.Seconds + " seconds.");
+                Log.Add("Press " + Settings.Describe(settings.Hotkey) + " to save the last " + settings.Seconds + " seconds.");
             else
-                Notify(settings.Hotkey + " is in use by another program. Pick another key in Settings.");
+                Notify(Settings.Describe(settings.Hotkey) + " is in use by another program. Pick another key in Settings.");
         }
 
         void Clip()
@@ -610,7 +635,8 @@ namespace Clipper
                 {
                     saving = false;
                     Notify(message);
-                    window.LoadClips();
+                    if (window.Visible)
+                        window.LoadClips();
                 }));
             });
         }
@@ -650,7 +676,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 5;
+        public const int Version = 6;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 
@@ -661,8 +687,6 @@ namespace Clipper
         {
             if (File.Exists(Recorder.Ffmpeg))
                 return true;
-            if (MessageBox.Show("Clipper needs FFmpeg to record. Download it now? (about 100 MB, one time only)", "Clipper", MessageBoxButtons.YesNo) != DialogResult.Yes)
-                return false;
             string zip = Path.Combine(Settings.Root, "ffmpeg.zip");
             Exception failure = null;
             Directory.CreateDirectory(Settings.Root);
@@ -671,7 +695,7 @@ namespace Clipper
             {
                 var bar = new ProgressBar { Dock = DockStyle.Top, Height = 24 };
                 window.Controls.Add(bar);
-                window.Controls.Add(new Label { Text = "Downloading FFmpeg...", Dock = DockStyle.Top });
+                window.Controls.Add(new Label { Text = "First-time setup: downloading the video engine...", Dock = DockStyle.Top });
                 client.DownloadProgressChanged += (s, e) => bar.Value = e.ProgressPercentage;
                 client.DownloadFileCompleted += (s, e) =>
                 {
