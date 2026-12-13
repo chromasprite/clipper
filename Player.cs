@@ -228,7 +228,7 @@ namespace Clipper
         }
     }
 
-    class Player : Panel
+    class Player : Sheet
     {
         [DllImport("mfplay.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
         static extern void MFPCreateMediaPlayer(string url, bool start, int options, IntPtr callback, IntPtr window, out IMediaPlayer player);
@@ -238,7 +238,7 @@ namespace Clipper
         Surface surface = new Surface { Dock = DockStyle.Fill };
         Seek seek = new Seek { Dock = DockStyle.Bottom };
         Title title = new Title { Dock = DockStyle.Fill };
-        Label time = new Label { Dock = DockStyle.Right, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleRight };
+        Label time = new Label { Dock = DockStyle.Right, ForeColor = Theme.Muted, BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleRight };
         Slider volume = new Slider(100, 0, 100, 5, "%") { BackColor = Theme.Back };
         System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 100 };
         Pill toggle;
@@ -251,13 +251,13 @@ namespace Clipper
         {
             title.Renamed = Rename;
             time.Width = Theme.P(110);
-            Panel header = new Panel { Dock = DockStyle.Top, Height = Theme.P(42), Padding = new Padding(0, 0, 0, Theme.P(6)) };
+            Panel header = new Sheet { Dock = DockStyle.Top, Height = Theme.P(42), Padding = new Padding(0, 0, 0, Theme.P(6)) };
             header.Controls.Add(title);
             header.Controls.Add(time);
             seek.Height = Theme.P(30);
             seek.Moved = amount => Jump((long)(amount * length));
             toggle = new Pill("Pause", 80, Flip) { Primary = true };
-            FlowLayoutPanel controls = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = Theme.P(100), WrapContents = true, Padding = new Padding(0, Theme.P(8), 0, 0) };
+            FlowLayoutPanel controls = new Strip { Dock = DockStyle.Bottom, Height = Theme.P(100), WrapContents = true, Padding = new Padding(0, Theme.P(8), 0, 0) };
             volume.Margin = new Padding(0, Theme.P(3), 0, 0);
             volume.Width = Theme.P(170);
             controls.Controls.AddRange(new Control[] { new Pill("Back", 70, Close), toggle, new Pill("Open in folder", 130, () => Process.Start("explorer.exe", "/select,\"" + path + "\"")), new Pill("Copy for Discord", 160, () => Copied(path)), new Pill("Upload to Clipper Cloud", 210, () => Uploaded(path)), volume });

@@ -157,6 +157,13 @@ namespace Clipper
             BackColor = Theme.Back;
         }
 
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            base.OnPaintBackground(e);
+            if (BackColor == Theme.Back)
+                Themes.Backdrop(e.Graphics, this);
+        }
+
         protected override void OnMouseEnter(EventArgs e)
         {
             hover.To(1);
@@ -218,7 +225,7 @@ namespace Clipper
             if (Primary)
                 Theme.Gradient(e.Graphics, area, Theme.P(12), hover.Value * 0.18f);
             else
-                Theme.Fill(e.Graphics, area, Theme.P(12), Theme.Mix(Theme.Raised, Color.FromArgb(62, 62, 84), hover.Value));
+                Theme.Fill(e.Graphics, area, Theme.P(12), Theme.Mix(Theme.Raised, Theme.Mix(Theme.Raised, Color.White, 0.12f), hover.Value));
             Theme.Write(e.Graphics, Text, 10, Color.White, area, StringAlignment.Center, FontStyle.Bold);
         }
     }
@@ -859,7 +866,7 @@ namespace Clipper
 
         Settings settings;
         Nav nav = new Nav();
-        Panel host = new Panel();
+        Panel host = new Sheet();
         List<Panel> pages = new List<Panel>();
         StatusCard card = new StatusCard();
         Pill toggle;
@@ -894,7 +901,7 @@ namespace Clipper
 
             pages.Add(Library());
             pages.Add(Options());
-            Panel stats = new Panel();
+            Panel stats = new Sheet();
             stats.Controls.Add(statistics);
             pages.Add(stats);
             foreach (Panel panel in pages)
@@ -902,6 +909,7 @@ namespace Clipper
                 panel.Visible = false;
                 host.Controls.Add(panel);
             }
+            Themes.Use(settings.Skin, this);
             VisibleChanged += (s, e) => card.Pulsing = Visible && page == 0;
             Open(0);
         }
@@ -910,6 +918,14 @@ namespace Clipper
         {
             if (page < pages.Count)
                 pages[page].Bounds = new Rectangle(Theme.P(24), Theme.P(24) + (page == 1 ? 0 : (int)((1 - slide.Value) * Theme.P(26))), Math.Max(0, host.Width - Theme.P(48)), Math.Max(0, host.Height - Theme.P(48)));
+            if (page < pages.Count && Themes.Current != Themes.All[0])
+                pages[page].Invalidate(true);
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            Invalidate(true);
         }
 
         public void Open(int index)
@@ -935,7 +951,7 @@ namespace Clipper
 
         static FlowLayoutPanel Row(params Control[] controls)
         {
-            FlowLayoutPanel row = new FlowLayoutPanel { Dock = DockStyle.Top, Height = Theme.P(68), Padding = new Padding(0, Theme.P(14), 0, Theme.P(14)), WrapContents = false };
+            FlowLayoutPanel row = new Strip { Dock = DockStyle.Top, Height = Theme.P(68), Padding = new Padding(0, Theme.P(14), 0, Theme.P(14)), WrapContents = false };
             row.Controls.AddRange(controls);
             return row;
         }
@@ -950,7 +966,7 @@ namespace Clipper
 
         Panel Library()
         {
-            Panel panel = new Panel();
+            Panel panel = new Sheet();
             gallery.Dock = DockStyle.Fill;
             gallery.Activated = () => Selected(path =>
             {
@@ -1126,10 +1142,10 @@ namespace Clipper
 
         Panel Options()
         {
-            Panel panel = new Panel();
-            Panel list = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+            Panel panel = new Sheet();
+            Panel list = new Sheet { Dock = DockStyle.Fill, AutoScroll = true };
             Theme.Dark(list);
-            Panel sounds = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Visible = false };
+            Panel sounds = new Sheet { Dock = DockStyle.Fill, AutoScroll = true, Visible = false };
             Theme.Dark(sounds);
             int top = 0;
             Panel into = list;
@@ -1188,7 +1204,7 @@ namespace Clipper
                     BeginInvoke((Action)(() => storage.Text = result));
                 });
             }) { BackColor = Theme.Surface };
-            Panel online = new Panel { Dock = DockStyle.Fill, Visible = false };
+            Panel online = new Sheet { Dock = DockStyle.Fill, Visible = false };
             List<KeyValuePair<string, string>> windows = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("", "Whole screen"), new KeyValuePair<string, string>("RobloxPlayerBeta", "Roblox") };
             Pill source = Picker(() =>
             {
@@ -1261,7 +1277,37 @@ namespace Clipper
                 catch (Exception error) { MessageBox.Show(error.Message, "Clipper"); }
             }) { BackColor = Theme.Surface });
             add("Storage", storage);
-            var tabs = new Segments(new[] { "General", "Audio", "Cloud" }, 0) { Dock = DockStyle.Top, BackColor = Theme.Back };
+            Panel looks = new Sheet { Dock = DockStyle.Fill, AutoScroll = true, Visible = false };
+            Theme.Dark(looks);
+            for (int i = 0; i < Themes.All.Length; i++)
+            {
+                Skin skin = Themes.All[i];
+                looks.Controls.Add(new Swatch(skin, () => Wear(skin.Name)) { Location = new Point(i % 2 * Theme.P(285), i / 2 * Theme.P(94)) });
+            }
+            into = looks;
+            top = Themes.All.Length / 2 * Theme.P(94);
+            add("Your image on this theme", new Pill("Choose image", 140, () =>
+            {
+                using (var dialog = new OpenFileDialog { Filter = "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif" })
+                {
+                    if (dialog.ShowDialog() != DialogResult.OK)
+                        return;
+                    try
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(Themes.Picture(Themes.Current.Name)));
+                        using (var picked = Image.FromFile(dialog.FileName))
+                            picked.Save(Themes.Picture(Themes.Current.Name), System.Drawing.Imaging.ImageFormat.Png);
+                        Wear(Themes.Current.Name);
+                    }
+                    catch (Exception error) { MessageBox.Show("Could not use that image: " + error.Message, "Clipper"); }
+                }
+            }) { BackColor = Theme.Surface });
+            add("Back to the theme's own art", new Pill("Remove image", 140, () =>
+            {
+                File.Delete(Themes.Picture(Themes.Current.Name));
+                Wear(Themes.Current.Name);
+            }) { BackColor = Theme.Surface });
+            var tabs = new Segments(new[] { "General", "Audio", "Cloud", "Themes" }, 0) { Dock = DockStyle.Top, BackColor = Theme.Back };
             tabs.MouseDown += (s, e) =>
             {
                 if (tabs.Index == 1 && !sounds.Visible)
@@ -1269,12 +1315,14 @@ namespace Clipper
                 sounds.Visible = tabs.Index == 1;
                 list.Visible = tabs.Index == 0;
                 online.Visible = tabs.Index == 2;
+                looks.Visible = tabs.Index == 3;
             };
 
             panel.Controls.Add(list);
             panel.Controls.Add(sounds);
             panel.Controls.Add(online);
-            panel.Controls.Add(new Panel { Dock = DockStyle.Top, Height = Theme.P(12) });
+            panel.Controls.Add(looks);
+            panel.Controls.Add(new Sheet { Dock = DockStyle.Top, Height = Theme.P(12) });
             panel.Controls.Add(tabs);
             FlowLayoutPanel actions = Row(new Pill("Apply settings", 160, () =>
             {
@@ -1321,6 +1369,17 @@ namespace Clipper
             actions.Dock = DockStyle.Bottom;
             panel.Controls.Add(actions);
             return panel;
+        }
+
+        void Wear(string name)
+        {
+            try
+            {
+                Themes.Use(name, this);
+                settings.Skin = name;
+                settings.Save();
+            }
+            catch (Exception error) { MessageBox.Show(error.Message, "Clipper"); }
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
