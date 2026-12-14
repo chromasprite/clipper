@@ -44,6 +44,13 @@ namespace Clipper
         [DllImport("kernel32.dll")]
         static extern bool CloseHandle(IntPtr handle);
 
+        public static string Seen = "";
+
+        public static string Open(string roster)
+        {
+            return roster.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(name => Process.GetProcessesByName(name).Any(found => found.MainWindowHandle != IntPtr.Zero)) ?? "";
+        }
+
         static string PathOf(int id)
         {
             StringBuilder path = new StringBuilder(1024);
@@ -63,7 +70,7 @@ namespace Clipper
             return (GetWindowLong(window, -16) & 0xC00000) != 0xC00000 && GetWindowRect(window, out box) && box.Left <= screen.Left && box.Top <= screen.Top && box.Right >= screen.Right && box.Bottom >= screen.Bottom;
         }
 
-        public static string Detect()
+        public static string Detect(string roster)
         {
             try
             {
@@ -75,10 +82,13 @@ namespace Clipper
                 using (Process found = Process.GetProcessById(id))
                 {
                     string name = found.ProcessName;
+                    Seen = name;
+                    if (roster.Split('|').Contains(name))
+                        return name;
                     if (found.MainWindowHandle == IntPtr.Zero || Regex.IsMatch(name, "launcher|riotclient|leagueclient|crash|helper|wallpaper|unrealeditor|setup", RegexOptions.IgnoreCase) || apps.Contains(name.ToLowerInvariant()))
                         return "";
                     string path = PathOf(id);
-                    return name == "RobloxPlayerBeta" || name == "Minecraft.Windows" || name == "javaw" && found.MainWindowTitle.StartsWith("Minecraft") || folders.Any(path.Contains) || Fullscreen(window) ? name : "";
+                    return name == "RobloxPlayerBeta" || name == "Minecraft.Windows" || (name == "javaw" || name == "java") && Regex.IsMatch(found.MainWindowTitle, "Minecraft|Lunar|Badlion|Feather", RegexOptions.IgnoreCase) || folders.Any(path.Contains) || Fullscreen(window) ? name : "";
                 }
             }
             catch (Exception) { return ""; }

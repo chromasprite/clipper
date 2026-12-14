@@ -36,6 +36,7 @@ namespace Clipper
         public bool Count = true;
         public string CloudToken = "";
         public string Skin = "Sunset";
+        public string Roster = "";
         public Keys Hotkey = Keys.F4;
         public string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Clips");
 
@@ -197,7 +198,7 @@ namespace Clipper
 
         public string Detail
         {
-            get { return stopped ? "" : waiting ? "Open " + (settings.App == "auto" ? "a game" : settings.App) + " to start recording" : (settings.App == "auto" ? settings.Game + "  |  " : "") + names[mode] + "  |  " + Math.Min(Math.Max(0, Segments().Length - 1), settings.Seconds) + " of " + settings.Seconds + " seconds ready"; }
+            get { return stopped ? "" : waiting ? "Open " + (settings.App == "auto" ? "a game" + (Games.Seen == "" ? "" : "  |  Last window: " + Games.Seen) : settings.App) + (settings.App == "auto" ? "" : " to start recording") : (settings.App == "auto" ? settings.Game + "  |  " : "") + names[mode] + "  |  " + Math.Min(Math.Max(0, Segments().Length - 1), settings.Seconds) + " of " + settings.Seconds + " seconds ready"; }
         }
 
         static string[] Segments()
@@ -314,7 +315,9 @@ namespace Clipper
                 return;
             if (settings.App == "auto")
             {
-                string game = Games.Detect();
+                string game = Games.Detect(settings.Roster);
+                if (game == "" && Window() == IntPtr.Zero)
+                    game = Games.Open(settings.Roster);
                 if (game != "" && game != settings.Game)
                 {
                     Log.Add("Detected game: " + game);
@@ -665,7 +668,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 24;
+        public const int Version = 25;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 

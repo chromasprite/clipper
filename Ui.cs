@@ -956,9 +956,12 @@ namespace Clipper
             return row;
         }
 
+        Label detected = new Label { Size = new Size(Theme.P(290), Theme.P(30)), ForeColor = Color.White, BackColor = Theme.Surface, TextAlign = ContentAlignment.MiddleRight };
+
         public void ShowStatus(string state, string info, bool active, float ratio)
         {
             card.Set(state, info, ratio);
+            detected.Text = settings.App != "auto" ? "Auto-detect is off" : settings.Game ?? (Games.Seen == "" ? "Nothing yet" : "No game, last: " + Games.Seen);
             string label = active ? "Pause" : "Record";
             if (toggle.Text != label)
                 toggle.Text = label;
@@ -1215,6 +1218,20 @@ namespace Clipper
             var folder = new TextBox { Text = settings.Folder, Width = Theme.P(250), BackColor = Theme.Raised, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
 
             add("Record", source);
+            Pill more = null, less = null;
+            more = Picker(() => Process.GetProcesses().Where(found => found.MainWindowHandle != IntPtr.Zero && found.Id != Process.GetCurrentProcess().Id).Select(found => new KeyValuePair<string, string>(found.ProcessName, (found.ProcessName + "  -  " + (found.MainWindowTitle.Length > 40 ? found.MainWindowTitle.Substring(0, 40) : found.MainWindowTitle)).Replace("&", "&&"))).ToList(), "Choose a window", name =>
+            {
+                Enlist(settings.Roster.Split('|').Concat(new[] { name }));
+                more.Text = "Added " + name;
+            });
+            less = Picker(() => settings.Roster.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).Select(name => new KeyValuePair<string, string>(name, name)).ToList(), "Choose a game", name =>
+            {
+                Enlist(settings.Roster.Split('|').Where(other => other != name));
+                less.Text = "Removed " + name;
+            });
+            add("Auto-detect is seeing", detected);
+            add("Add to auto-detect", more);
+            add("Remove from auto-detect", less);
             add("Only that app's sound", appSound);
             add("Clip length", seconds);
             add("Resolution", height);
@@ -1363,6 +1380,16 @@ namespace Clipper
             actions.Dock = DockStyle.Bottom;
             panel.Controls.Add(actions);
             return panel;
+        }
+
+        void Enlist(IEnumerable<string> names)
+        {
+            try
+            {
+                settings.Roster = string.Join("|", names.Where(name => name != "").Distinct().ToArray());
+                settings.Save();
+            }
+            catch (Exception error) { MessageBox.Show(error.Message, "Clipper"); }
         }
 
         void Wear(string name)
