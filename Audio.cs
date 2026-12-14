@@ -207,8 +207,9 @@ namespace Clipper
             }
         }
 
-        public void Read()
+        public void Read(long late)
         {
+            bool empty = pending.Count == 0;
             int size;
             capture.GetNextPacketSize(out size);
             while (size > 0)
@@ -223,11 +224,11 @@ namespace Clipper
                 capture.ReleaseBuffer(frames);
                 if ((flags & 1) != 0 && pending.Count > 0)
                     Log.Add("Sound: Windows dropped some audio.");
-                if (pending.Count == 0)
-                    pending.AddRange(new short[9600]);
                 pending.AddRange(samples);
                 capture.GetNextPacketSize(out size);
             }
+            if (empty && pending.Count > 0)
+                pending.InsertRange(0, new short[Math.Max(0, late * 2 - pending.Count)]);
             if (pending.Count > 96000)
             {
                 Log.Add("Sound: too much built up, skipping ahead.");
@@ -237,9 +238,9 @@ namespace Clipper
 
         public void Mix(int[] mix)
         {
-            if (pending.Count > 24000)
+            if (pending.Count > 14400)
                 pending.RemoveRange(0, 2);
-            else if (pending.Count > 1 && pending.Count < 5760)
+            else if (pending.Count > 1 && pending.Count < 6720)
                 pending.InsertRange(0, pending.GetRange(0, 2));
             int count = Math.Min(mix.Length, pending.Count);
             for (int i = 0; i < count; i++)
@@ -487,7 +488,7 @@ namespace Clipper
                     }
                     foreach (string key in sources.Keys.ToList())
                     {
-                        try { sources[key].Read(); }
+                        try { sources[key].Read(clock.ElapsedMilliseconds * 48 - written); }
                         catch (Exception)
                         {
                             sources[key].Dispose();
