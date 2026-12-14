@@ -126,12 +126,10 @@ namespace Clipper
             base.OnPaint(e);
             float x = Theme.P(8) + position * (Width - Theme.P(16));
             float middle = Height / 2f;
-            float thickness = Theme.P(6) + hover.Value * Theme.P(2);
-            Theme.Fill(e.Graphics, new RectangleF(Theme.P(8), middle - thickness / 2, Width - Theme.P(16), thickness), thickness / 2, Theme.Raised);
-            Theme.Gradient(e.Graphics, new RectangleF(Theme.P(8), middle - thickness / 2, x - Theme.P(8), thickness), thickness / 2, 0);
-            float size = Theme.P(12) + hover.Value * Theme.P(5);
-            using (var brush = new SolidBrush(Color.White))
-                e.Graphics.FillEllipse(brush, x - size / 2, middle - size / 2, size, size);
+            float thickness = Theme.P(3) + hover.Value * Theme.P(2);
+            Theme.Fill(e.Graphics, new RectangleF(Theme.P(8), middle - thickness / 2, Width - Theme.P(16), thickness), 0, Theme.Raised);
+            Theme.Highlight(e.Graphics, new RectangleF(Theme.P(8), middle - thickness / 2, x - Theme.P(8), thickness), 0, 0);
+            Theme.Fill(e.Graphics, new RectangleF(x - Theme.P(3), middle - Theme.P(8), Theme.P(6), Theme.P(16)), Theme.P(1), Color.White);
         }
     }
 
@@ -251,14 +249,14 @@ namespace Clipper
         {
             title.Renamed = Rename;
             time.Width = Theme.P(110);
-            Panel header = new Sheet { Dock = DockStyle.Top, Height = Theme.P(42), Padding = new Padding(0, 0, 0, Theme.P(6)) };
+            Panel header = new Sheet { Dock = DockStyle.Top, Height = Theme.P(34), Padding = new Padding(0, 0, 0, Theme.P(4)) };
             header.Controls.Add(title);
             header.Controls.Add(time);
-            seek.Height = Theme.P(30);
+            seek.Height = Theme.P(24);
             seek.Moved = amount => Jump((long)(amount * length));
             toggle = new Pill("Pause", 80, Flip) { Primary = true };
-            FlowLayoutPanel controls = new Strip { Dock = DockStyle.Bottom, Height = Theme.P(100), WrapContents = true, Padding = new Padding(0, Theme.P(8), 0, 0) };
-            volume.Margin = new Padding(0, Theme.P(3), 0, 0);
+            FlowLayoutPanel controls = new Strip { Dock = DockStyle.Bottom, Height = Theme.P(76), WrapContents = true, Padding = new Padding(0, Theme.P(4), 0, 0) };
+            volume.Margin = new Padding(0, Theme.P(2), 0, 0);
             volume.Width = Theme.P(170);
             controls.Controls.AddRange(new Control[] { new Pill("Back", 70, Close), toggle, new Pill("Open in folder", 130, () => Process.Start("explorer.exe", "/select,\"" + path + "\"")), new Pill("Copy for Discord", 160, () => Copied(path)), new Pill("Upload to Clipper Cloud", 210, () => Uploaded(path)), volume });
             Controls.Add(surface);

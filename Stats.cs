@@ -133,7 +133,7 @@ namespace Clipper
                 float y = top + Theme.P(40) + i * row;
                 float length = (Width - Theme.P(230)) * games[i].Count() / (float)games[0].Count() * grow.Value;
                 Theme.Write(e.Graphics, games[i].Key, 9, Theme.Muted, new RectangleF(Theme.P(16), y, Theme.P(140), row));
-                Theme.Gradient(e.Graphics, new RectangleF(Theme.P(164), y + row * 0.2f, length, row * 0.6f), Theme.P(5), 0);
+                Theme.Highlight(e.Graphics, new RectangleF(Theme.P(164), y + row * 0.2f, length, row * 0.6f), Theme.P(5), 0);
                 Theme.Write(e.Graphics, games[i].Count().ToString(), 9, Color.White, new RectangleF(Theme.P(170) + length, y, Theme.P(50), row));
             }
             if (games.Count == 0)
@@ -149,7 +149,7 @@ namespace Clipper
             {
                 float x = Theme.P(16) + i * column;
                 float bar = Math.Max(Theme.P(3), space * days[i] / Math.Max(1, days.Max()) * grow.Value);
-                Theme.Gradient(e.Graphics, new RectangleF(x + column * 0.25f, top + height - Theme.P(30) - bar, column * 0.5f, bar), Theme.P(5), 0);
+                Theme.Highlight(e.Graphics, new RectangleF(x + column * 0.25f, top + height - Theme.P(30) - bar, column * 0.5f, bar), Theme.P(5), 0);
                 Theme.Write(e.Graphics, days[i].ToString(), 9, Color.White, new RectangleF(x, top + height - Theme.P(52) - bar, column, Theme.P(20)), StringAlignment.Center);
                 Theme.Write(e.Graphics, DateTime.Today.AddDays(i - 6).ToString("ddd"), 9, Theme.Muted, new RectangleF(x, top + height - Theme.P(26), column, Theme.P(20)), StringAlignment.Center);
             }

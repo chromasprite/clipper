@@ -31,7 +31,7 @@ namespace Clipper
     {
         public static Skin[] All =
         {
-            new Skin("Sunset", 0x0E0E14, 0x181822, 0x262634, 0xEC4058, 0xFF8456, 0x9292A8, null),
+            new Skin("Graphite", 0x18191B, 0x202225, 0x2E3135, 0x347EDE, 0x347EDE, 0x8E949C, null),
             new Skin("Deepwoken", 0x04100D, 0x0A1C17, 0x142E26, 0x2E8C70, 0x68B292, 0x8AAA9E, Depths),
             new Skin("Retro studs", 0x565C66, 0x30343C, 0x444A56, 0xD6342C, 0xF59C1E, 0xC6CBD6, Studs),
             new Skin("Synthwave", 0x16082A, 0x24103C, 0x381C58, 0xFF38A0, 0x785AFF, 0xB49CD0, Synth),
@@ -247,9 +247,9 @@ namespace Clipper
             Theme.Fill(e.Graphics, new RectangleF(Theme.P(12), Height - Theme.P(40), Width - Theme.P(24), Theme.P(30)), Theme.P(9), skin.Surface);
             Theme.Write(e.Graphics, skin.Name, 10, Color.White, new RectangleF(Theme.P(22), Height - Theme.P(40), Width, Theme.P(30)), StringAlignment.Near, FontStyle.Bold);
             using (var accent = new SolidBrush(skin.Accent))
-                e.Graphics.FillEllipse(accent, Width - Theme.P(58), Height - Theme.P(32), Theme.P(14), Theme.P(14));
+                e.Graphics.FillRectangle(accent, Width - Theme.P(58), Height - Theme.P(32), Theme.P(14), Theme.P(14));
             using (var warm = new SolidBrush(skin.Warm))
-                e.Graphics.FillEllipse(warm, Width - Theme.P(38), Height - Theme.P(32), Theme.P(14), Theme.P(14));
+                e.Graphics.FillRectangle(warm, Width - Theme.P(38), Height - Theme.P(32), Theme.P(14), Theme.P(14));
         }
     }
 

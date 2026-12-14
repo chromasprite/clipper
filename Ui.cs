@@ -14,13 +14,14 @@ namespace Clipper
 {
     static class Theme
     {
-        public static Color Back = Color.FromArgb(14, 14, 20);
-        public static Color Surface = Color.FromArgb(24, 24, 34);
-        public static Color Raised = Color.FromArgb(38, 38, 52);
-        public static Color Accent = Color.FromArgb(236, 64, 88);
-        public static Color Warm = Color.FromArgb(255, 132, 86);
-        public static Color Muted = Color.FromArgb(146, 146, 168);
+        public static Color Back = Color.FromArgb(24, 25, 27);
+        public static Color Surface = Color.FromArgb(32, 34, 37);
+        public static Color Raised = Color.FromArgb(46, 49, 53);
+        public static Color Accent = Color.FromArgb(52, 126, 222);
+        public static Color Warm = Color.FromArgb(52, 126, 222);
+        public static Color Muted = Color.FromArgb(142, 148, 156);
         public static Color Good = Color.FromArgb(82, 224, 148);
+        public static Color Danger = Color.FromArgb(196, 58, 58);
 
         static float scale;
 
@@ -41,7 +42,7 @@ namespace Clipper
         public static GraphicsPath Round(RectangleF area, float radius)
         {
             GraphicsPath path = new GraphicsPath();
-            float size = Math.Max(1, Math.Min(radius * 2, Math.Min(area.Width, area.Height)));
+            float size = Math.Max(1, Math.Min(Math.Min(radius, P(2)) * 2, Math.Min(area.Width, area.Height)));
             path.AddArc(area.X, area.Y, size, size, 180, 90);
             path.AddArc(area.Right - size, area.Y, size, size, 270, 90);
             path.AddArc(area.Right - size, area.Bottom - size, size, size, 0, 90);
@@ -57,13 +58,11 @@ namespace Clipper
                 graphics.FillPath(brush, path);
         }
 
-        public static void Gradient(Graphics graphics, RectangleF area, float radius, float light)
+        public static void Highlight(Graphics graphics, RectangleF area, float radius, float light)
         {
             if (area.Width < 1 || area.Height < 1)
                 return;
-            using (var path = Round(area, radius))
-            using (var brush = new LinearGradientBrush(new RectangleF(area.X - 1, area.Y, area.Width + 2, area.Height), Mix(Accent, Color.White, light), Mix(Warm, Color.White, light), 0f))
-                graphics.FillPath(brush, path);
+            Fill(graphics, area, radius, Mix(Accent, Color.White, light));
         }
 
         public static void Write(Graphics graphics, string text, float size, Color color, RectangleF area, StringAlignment align = StringAlignment.Near, FontStyle style = FontStyle.Regular)
@@ -192,8 +191,8 @@ namespace Clipper
         public Pill(string text, int width, Action click)
         {
             Text = text;
-            Size = new Size(Theme.P(width), Theme.P(40));
-            Margin = new Padding(0, 0, Theme.P(10), 0);
+            Size = new Size(Theme.P(width), Theme.P(30));
+            Margin = new Padding(0, 0, Theme.P(6), 0);
             Cursor = Cursors.Hand;
             press = new Anim(Invalidate, 0.4f);
             Click += (s, e) => click();
@@ -221,12 +220,17 @@ namespace Clipper
         {
             base.OnPaint(e);
             RectangleF area = new RectangleF(0, 0, Width - 1, Height - 1);
-            area.Inflate(-press.Value * Theme.P(3), -press.Value * Theme.P(2));
+            area.Inflate(-press.Value * Theme.P(1), -press.Value * Theme.P(1));
             if (Primary)
-                Theme.Gradient(e.Graphics, area, Theme.P(12), hover.Value * 0.18f);
+                Theme.Highlight(e.Graphics, area, Theme.P(2), hover.Value * 0.18f);
             else
-                Theme.Fill(e.Graphics, area, Theme.P(12), Theme.Mix(Theme.Raised, Theme.Mix(Theme.Raised, Color.White, 0.12f), hover.Value));
-            Theme.Write(e.Graphics, Text, 10, Color.White, area, StringAlignment.Center, FontStyle.Bold);
+            {
+                Theme.Fill(e.Graphics, area, Theme.P(2), Theme.Mix(Theme.Raised, Theme.Mix(Theme.Raised, Color.White, 0.12f), hover.Value));
+                using (var path = Theme.Round(area, Theme.P(2)))
+                using (var pen = new Pen(Theme.Mix(Theme.Raised, Color.White, 0.14f)))
+                    e.Graphics.DrawPath(pen, path);
+            }
+            Theme.Write(e.Graphics, Text, 9, Color.White, area, StringAlignment.Center);
         }
     }
 
@@ -237,10 +241,10 @@ namespace Clipper
 
         public Toggle(bool start)
         {
-            Size = new Size(Theme.P(48), Theme.P(26));
+            Size = new Size(Theme.P(36), Theme.P(18));
             Cursor = Cursors.Hand;
             BackColor = Theme.Surface;
-            knob = new Anim(Invalidate);
+            knob = new Anim(Invalidate, 0.5f);
             value = start;
             knob.Value = knob.Target = start ? 1 : 0;
         }
@@ -257,10 +261,8 @@ namespace Clipper
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            Theme.Fill(e.Graphics, new RectangleF(0, 0, Width - 1, Height - 1), Height / 2f, Theme.Mix(Theme.Raised, Theme.Accent, knob.Value));
-            float size = Height - Theme.P(8) + hover.Value * Theme.P(2);
-            using (var brush = new SolidBrush(Color.White))
-                e.Graphics.FillEllipse(brush, Theme.P(4) - hover.Value * Theme.P(1) + knob.Value * (Width - Height), (Height - 1 - size) / 2f, size, size);
+            Theme.Fill(e.Graphics, new RectangleF(0, 0, Width - 1, Height - 1), Theme.P(2), Theme.Mix(Theme.Raised, Theme.Accent, knob.Value));
+            Theme.Fill(e.Graphics, new RectangleF(Theme.P(2) + knob.Value * (Width - Theme.P(17) - 1), Theme.P(2), Theme.P(13), Height - Theme.P(4) - 1), Theme.P(1), Theme.Mix(Color.FromArgb(215, 215, 215), Color.White, hover.Value));
         }
     }
 
@@ -274,7 +276,7 @@ namespace Clipper
         {
             this.items = items;
             Index = Math.Max(0, Math.Min(index, items.Length - 1));
-            Size = new Size(Theme.P(300), Theme.P(34));
+            Size = new Size(Theme.P(300), Theme.P(26));
             Cursor = Cursors.Hand;
             BackColor = Theme.Surface;
             slide = new Anim(Invalidate);
@@ -292,10 +294,19 @@ namespace Clipper
         {
             base.OnPaint(e);
             float width = (Width - 1f) / items.Length;
-            Theme.Fill(e.Graphics, new RectangleF(0, 0, Width - 1, Height - 1), Theme.P(10), Theme.Raised);
-            Theme.Gradient(e.Graphics, new RectangleF(slide.Value * width + Theme.P(3), Theme.P(3), width - Theme.P(6), Height - Theme.P(7)), Theme.P(8), 0);
+            bool tabs = BackColor == Theme.Back;
+            if (tabs)
+            {
+                Theme.Fill(e.Graphics, new RectangleF(0, Height - Theme.P(1) - 1, Width, Theme.P(1)), 0, Theme.Raised);
+                Theme.Fill(e.Graphics, new RectangleF(slide.Value * width, Height - Theme.P(2) - 1, width, Theme.P(2)), 0, Theme.Accent);
+            }
+            else
+            {
+                Theme.Fill(e.Graphics, new RectangleF(0, 0, Width - 1, Height - 1), Theme.P(2), Theme.Raised);
+                Theme.Highlight(e.Graphics, new RectangleF(slide.Value * width + Theme.P(1), Theme.P(1), width - Theme.P(2), Height - Theme.P(2) - 1), Theme.P(2), 0);
+            }
             for (int i = 0; i < items.Length; i++)
-                Theme.Write(e.Graphics, items[i], 9.5f, Theme.Mix(Color.White, Theme.Muted, Math.Abs(slide.Value - i)), new RectangleF(i * width, 0, width, Height), StringAlignment.Center);
+                Theme.Write(e.Graphics, items[i], 9, Theme.Mix(Color.White, Theme.Muted, Math.Abs(slide.Value - i)), new RectangleF(i * width, 0, width, Height), StringAlignment.Center);
         }
     }
 
@@ -312,7 +323,7 @@ namespace Clipper
             this.step = step;
             this.unit = unit;
             Value = Math.Max(minimum, Math.Min(value, maximum));
-            Size = new Size(Theme.P(300), Theme.P(34));
+            Size = new Size(Theme.P(300), Theme.P(26));
             Cursor = Cursors.Hand;
             BackColor = Theme.Surface;
         }
@@ -344,18 +355,16 @@ namespace Clipper
             base.OnPaint(e);
             float x = Theme.P(10) + (Value - minimum) / (float)(maximum - minimum) * (Track - Theme.P(20));
             float middle = Height / 2f;
-            Theme.Fill(e.Graphics, new RectangleF(Theme.P(4), middle - Theme.P(3), Track - Theme.P(8), Theme.P(6)), Theme.P(3), Theme.Raised);
-            Theme.Gradient(e.Graphics, new RectangleF(Theme.P(4), middle - Theme.P(3), x - Theme.P(4), Theme.P(6)), Theme.P(3), 0);
-            float size = Theme.P(14) + hover.Value * Theme.P(5);
-            using (var brush = new SolidBrush(Color.White))
-                e.Graphics.FillEllipse(brush, x - size / 2, middle - size / 2, size, size);
-            Theme.Write(e.Graphics, Value + unit, 9.5f, Color.White, new RectangleF(Track, 0, Width - Track, Height), StringAlignment.Far);
+            Theme.Fill(e.Graphics, new RectangleF(Theme.P(4), middle - Theme.P(1.5f), Track - Theme.P(8), Theme.P(3)), 0, Theme.Raised);
+            Theme.Highlight(e.Graphics, new RectangleF(Theme.P(4), middle - Theme.P(1.5f), x - Theme.P(4), Theme.P(3)), 0, 0);
+            Theme.Fill(e.Graphics, new RectangleF(x - Theme.P(4), middle - Theme.P(8), Theme.P(8), Theme.P(16)), Theme.P(1), Theme.Mix(Color.FromArgb(215, 215, 215), Color.White, hover.Value));
+            Theme.Write(e.Graphics, Value + unit, 9, Color.White, new RectangleF(Track, 0, Width - Track, Height), StringAlignment.Far);
         }
     }
 
     class Nav : Smooth
     {
-        string[] items = { "Library", "Settings" };
+        string[] items = { "Library", "Settings", "Statistics" };
         Anim slide;
         int over = -1;
         int selected;
@@ -363,7 +372,7 @@ namespace Clipper
 
         public Nav()
         {
-            slide = new Anim(Invalidate);
+            slide = new Anim(Invalidate, 0.4f);
             BackColor = Theme.Surface;
             Cursor = Cursors.Hand;
         }
@@ -374,17 +383,17 @@ namespace Clipper
             slide.To(index);
         }
 
-        int Hit(int y)
+        int Hit(int x)
         {
-            int index = (y - Theme.P(90)) / Theme.P(52);
-            return y >= Height - Theme.P(78) && y < Height - Theme.P(44) ? 2 : y >= Theme.P(90) && index < items.Length ? index : -1;
+            int index = (x - Theme.P(108)) / Theme.P(92);
+            return x >= Theme.P(108) && index < items.Length ? index : -1;
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
-            if (over != Hit(e.Y))
+            if (over != Hit(e.X))
             {
-                over = Hit(e.Y);
+                over = Hit(e.X);
                 Invalidate();
             }
             base.OnMouseMove(e);
@@ -398,23 +407,21 @@ namespace Clipper
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
-            if (Hit(e.Y) >= 0)
-                Picked(Hit(e.Y));
+            if (Hit(e.X) >= 0)
+                Picked(Hit(e.X));
             base.OnMouseDown(e);
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            using (var brush = new SolidBrush(Theme.Accent))
-                e.Graphics.FillEllipse(brush, Theme.P(24), Theme.P(32), Theme.P(14), Theme.P(14));
-            Theme.Write(e.Graphics, "Clipper", 15, Color.White, new RectangleF(Theme.P(46), Theme.P(22), Width, Theme.P(34)), StringAlignment.Near, FontStyle.Bold);
-            Theme.Write(e.Graphics, "Statistics", 9, over == 2 || selected == 2 ? Color.White : Theme.Muted, new RectangleF(Theme.P(20), Height - Theme.P(74), Width, Theme.P(24)), StringAlignment.Near, selected == 2 ? FontStyle.Bold : FontStyle.Regular);
-            if (selected < items.Length)
-                Theme.Gradient(e.Graphics, new RectangleF(Theme.P(14), Theme.P(94) + slide.Value * Theme.P(52), Width - Theme.P(28), Theme.P(42)), Theme.P(12), 0);
-            Theme.Write(e.Graphics, "Version " + Program.Version, 8.5f, Theme.Muted, new RectangleF(Theme.P(20), Height - Theme.P(40), Width, Theme.P(24)));
+            Theme.Fill(e.Graphics, new RectangleF(Theme.P(14), (Height - Theme.P(10)) / 2f, Theme.P(10), Theme.P(10)), 0, Theme.Accent);
+            Theme.Write(e.Graphics, "CLIPPER", 10, Color.White, new RectangleF(Theme.P(30), 0, Theme.P(80), Height), StringAlignment.Near, FontStyle.Bold);
+            Theme.Fill(e.Graphics, new RectangleF(0, Height - Theme.P(1), Width, Theme.P(1)), 0, Theme.Raised);
+            Theme.Highlight(e.Graphics, new RectangleF(Theme.P(108) + slide.Value * Theme.P(92), Height - Theme.P(2), Theme.P(92), Theme.P(2)), 0, 0);
             for (int i = 0; i < items.Length; i++)
-                Theme.Write(e.Graphics, items[i], 11, i == over || i == selected ? Color.White : Theme.Muted, new RectangleF(Theme.P(32), Theme.P(94 + i * 52), Width, Theme.P(42)));
+                Theme.Write(e.Graphics, items[i], 9.5f, i == over || i == selected ? Color.White : Theme.Muted, new RectangleF(Theme.P(108 + i * 92), 0, Theme.P(92), Height), StringAlignment.Center);
+            Theme.Write(e.Graphics, "v" + Program.Version, 8.5f, Theme.Muted, new RectangleF(Width - Theme.P(70), 0, Theme.P(56), Height), StringAlignment.Far);
         }
     }
 
@@ -429,7 +436,7 @@ namespace Clipper
         public StatusCard()
         {
             fill = new Anim(Invalidate, 0.1f);
-            pulse.Tick += (s, e) => Invalidate(new Rectangle(0, 0, Theme.P(110), Theme.P(100)));
+            pulse.Tick += (s, e) => Invalidate(new Rectangle(0, 0, Theme.P(36), Theme.P(48)));
         }
 
         public void Set(string newState, string newDetail, float ratio)
@@ -448,18 +455,15 @@ namespace Clipper
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            Color color = state == "Recording" ? Theme.Good : state == "Recording failed" ? Theme.Accent : Color.FromArgb(255, 200, 80);
-            Theme.Fill(e.Graphics, new RectangleF(0, 0, Width - 1, Height - 1), Theme.P(18), Theme.Surface);
-            float wave = state == "Recording" ? clock.ElapsedMilliseconds % 1600 / 1600f : 1;
-            using (var ring = new SolidBrush(Color.FromArgb((int)(110 * (1 - wave)), color)))
-                e.Graphics.FillEllipse(ring, Theme.P(50) - Theme.P(10 + 20 * wave), Theme.P(46) - Theme.P(10 + 20 * wave), Theme.P(20 + 40 * wave), Theme.P(20 + 40 * wave));
-            using (var dot = new SolidBrush(color))
-                e.Graphics.FillEllipse(dot, Theme.P(40), Theme.P(36), Theme.P(20), Theme.P(20));
-            Theme.Write(e.Graphics, state, 18, Color.White, new RectangleF(Theme.P(90), Theme.P(14), Width - Theme.P(110), Theme.P(38)), StringAlignment.Near, FontStyle.Bold);
-            Theme.Write(e.Graphics, detail, 10, Theme.Muted, new RectangleF(Theme.P(92), Theme.P(52), Width - Theme.P(110), Theme.P(22)));
-            Theme.Fill(e.Graphics, new RectangleF(Theme.P(30), Height - Theme.P(22), Width - Theme.P(60), Theme.P(6)), Theme.P(3), Theme.Raised);
+            Color color = state == "Recording" ? Theme.Good : state == "Recording failed" ? Theme.Danger : Color.FromArgb(255, 200, 80);
+            Theme.Fill(e.Graphics, new RectangleF(0, 0, Width - 1, Height - 1), Theme.P(2), Theme.Surface);
+            float wave = state == "Recording" ? (float)Math.Abs(Math.Sin(clock.ElapsedMilliseconds / 500.0)) : 1;
+            Theme.Fill(e.Graphics, new RectangleF(Theme.P(16), Height / 2f - Theme.P(6), Theme.P(10), Theme.P(10)), 0, Color.FromArgb((int)(110 + 145 * wave), color));
+            Theme.Write(e.Graphics, state, 11, Color.White, new RectangleF(Theme.P(36), 0, Theme.P(160), Height - Theme.P(3)), StringAlignment.Near, FontStyle.Bold);
+            Theme.Write(e.Graphics, detail, 9, Theme.Muted, new RectangleF(Theme.P(200), 0, Width - Theme.P(212), Height - Theme.P(3)), StringAlignment.Far);
+            Theme.Fill(e.Graphics, new RectangleF(0, Height - Theme.P(3), Width - 1, Theme.P(3)), 0, Theme.Raised);
             if (fill.Value > 0.01f)
-                Theme.Gradient(e.Graphics, new RectangleF(Theme.P(30), Height - Theme.P(22), (Width - Theme.P(60)) * fill.Value, Theme.P(6)), Theme.P(3), 0);
+                Theme.Highlight(e.Graphics, new RectangleF(0, Height - Theme.P(3), (Width - 1) * fill.Value, Theme.P(3)), 0, 0);
         }
     }
 
@@ -477,13 +481,12 @@ namespace Clipper
         public ClipItem Selected;
         public Action Activated, Renamed, Deleted, Located, Copied, Uploaded, External;
         ContextMenu menu;
-        Anim scroll, enter;
+        Anim scroll;
         ClipItem over;
 
         public Gallery()
         {
             scroll = new Anim(Invalidate);
-            enter = new Anim(Invalidate, 0.14f);
             SetStyle(ControlStyles.Selectable, true);
             menu = new ContextMenu(new[]
             {
@@ -505,17 +508,16 @@ namespace Clipper
             Items.Clear();
             Selected = over = null;
             scroll.Value = scroll.Target = 0;
-            enter.Value = 0;
-            enter.To(1);
+            Invalidate();
         }
 
-        int Columns { get { return Math.Max(1, Width / Theme.P(230)); } }
+        int Columns { get { return Math.Max(1, Width / Theme.P(210)); } }
 
         RectangleF Area(int index)
         {
-            float width = (Width - Theme.P(14) * (Columns - 1f)) / Columns;
-            float height = width * 9 / 16 + Theme.P(58);
-            return new RectangleF(index % Columns * (width + Theme.P(14)), index / Columns * (height + Theme.P(14)) - scroll.Value + Theme.P(4), width, height);
+            float width = (Width - Theme.P(8) * (Columns - 1f)) / Columns;
+            float height = width * 9 / 16 + Theme.P(44);
+            return new RectangleF(index % Columns * (width + Theme.P(8)), index / Columns * (height + Theme.P(8)) - scroll.Value, width, height);
         }
 
         RectangleF Chip(RectangleF card, int index)
@@ -599,7 +601,6 @@ namespace Clipper
             if (Selected != null)
             {
                 RectangleF card = Area(Items.IndexOf(Selected));
-                card.Offset(0, -Selected.Hover.Value * Theme.P(4));
                 if (e.Button == MouseButtons.Right)
                     menu.Show(this, e.Location);
                 else if (Chip(card, 0).Contains(e.Location))
@@ -621,11 +622,10 @@ namespace Clipper
             {
                 ClipItem item = Items[i];
                 RectangleF card = Area(i);
-                card.Offset(0, (1 - enter.Value) * Theme.P(20 + Math.Min(i, 12) * 14) - item.Hover.Value * Theme.P(4));
                 if (card.Bottom < 0 || card.Top > Height)
                     continue;
                 Theme.Fill(e.Graphics, card, Theme.P(14), Theme.Mix(Theme.Surface, Theme.Raised, item.Hover.Value));
-                RectangleF picture = new RectangleF(card.X + Theme.P(8), card.Y + Theme.P(8), card.Width - Theme.P(16), (card.Width - Theme.P(16)) * 9 / 16);
+                RectangleF picture = new RectangleF(card.X + 1, card.Y + 1, card.Width - 2, (card.Width - 2) * 9 / 16);
                 e.Graphics.DrawImageUnscaled(Picture(item, Size.Round(picture.Size)), Point.Round(picture.Location));
                 if (item.Hover.Value > 0.02f)
                 {
@@ -637,11 +637,11 @@ namespace Clipper
                 }
                 for (int chip = 0; chip < 2 && item.Hover.Value > 0.02f; chip++)
                 {
-                    Theme.Fill(e.Graphics, Chip(card, chip), Theme.P(8), Color.FromArgb((int)(220 * item.Hover.Value), chip == 0 ? Theme.Raised : Theme.Accent));
+                    Theme.Fill(e.Graphics, Chip(card, chip), Theme.P(8), Color.FromArgb((int)(220 * item.Hover.Value), chip == 0 ? Theme.Raised : Theme.Danger));
                     Theme.Write(e.Graphics, chip == 0 ? "Rename" : "Delete", 8.5f, Color.FromArgb((int)(255 * item.Hover.Value), Color.White), Chip(card, chip), StringAlignment.Center);
                 }
-                Theme.Write(e.Graphics, item.Name, 9.5f, Color.White, new RectangleF(card.X + Theme.P(8), picture.Bottom + Theme.P(4), card.Width - Theme.P(16), Theme.P(22)));
-                Theme.Write(e.Graphics, item.Info, 8.5f, Theme.Muted, new RectangleF(card.X + Theme.P(8), picture.Bottom + Theme.P(24), card.Width - Theme.P(16), Theme.P(20)));
+                Theme.Write(e.Graphics, item.Name, 9.5f, Color.White, new RectangleF(card.X + Theme.P(8), picture.Bottom + Theme.P(3), card.Width - Theme.P(16), Theme.P(22)));
+                Theme.Write(e.Graphics, item.Info, 8.5f, Theme.Muted, new RectangleF(card.X + Theme.P(8), picture.Bottom + Theme.P(22), card.Width - Theme.P(16), Theme.P(20)));
                 if (item == Selected)
                     using (var path = Theme.Round(card, Theme.P(14)))
                     using (var pen = new Pen(Theme.Accent, Theme.P(2)))
@@ -705,11 +705,11 @@ namespace Clipper
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             e.Graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            Theme.Gradient(e.Graphics, new RectangleF(0, 0, Theme.P(6), Height), 0, 0);
+            Theme.Highlight(e.Graphics, new RectangleF(0, 0, Theme.P(6), Height), 0, 0);
             Theme.Write(e.Graphics, "Clipper", 10, Color.White, new RectangleF(Theme.P(20), Theme.P(10), Width - Theme.P(30), Theme.P(24)), StringAlignment.Near, FontStyle.Bold);
             Theme.Write(e.Graphics, message, 9, Theme.Muted, new RectangleF(Theme.P(20), Theme.P(34), Width - Theme.P(30), Theme.P(24)));
             if (ratio >= 0)
-                Theme.Gradient(e.Graphics, new RectangleF(Theme.P(20), Height - Theme.P(9), (Width - Theme.P(36)) * ratio, Theme.P(4)), Theme.P(2), 0);
+                Theme.Highlight(e.Graphics, new RectangleF(Theme.P(20), Height - Theme.P(9), (Width - Theme.P(36)) * ratio, Theme.P(4)), Theme.P(2), 0);
         }
 
         public static void Progress(string text, float amount)
@@ -873,7 +873,6 @@ namespace Clipper
         Gallery gallery = new Gallery();
         StatsView statistics = new StatsView { Dock = DockStyle.Fill };
         Player player = new Player { Dock = DockStyle.Fill, Visible = false };
-        Anim slide;
         int page;
         int generation;
         Dictionary<string, Image> thumbs = new Dictionary<string, Image>();
@@ -889,10 +888,9 @@ namespace Clipper
             MinimumSize = new Size(Theme.P(900), Theme.P(560));
             StartPosition = FormStartPosition.CenterScreen;
             Theme.Dark(this);
-            slide = new Anim(Place);
 
-            nav.Dock = DockStyle.Left;
-            nav.Width = Theme.P(180);
+            nav.Dock = DockStyle.Top;
+            nav.Height = Theme.P(42);
             nav.Picked = Open;
             host.Dock = DockStyle.Fill;
             host.Resize += (s, e) => Place();
@@ -917,8 +915,8 @@ namespace Clipper
         void Place()
         {
             if (page < pages.Count)
-                pages[page].Bounds = new Rectangle(Theme.P(24), Theme.P(24) + (page == 1 ? 0 : (int)((1 - slide.Value) * Theme.P(26))), Math.Max(0, host.Width - Theme.P(48)), Math.Max(0, host.Height - Theme.P(48)));
-            if (page < pages.Count && Themes.Current != Themes.All[0])
+                pages[page].Bounds = new Rectangle(Theme.P(12), Theme.P(12), Math.Max(0, host.Width - Theme.P(24)), Math.Max(0, host.Height - Theme.P(16)));
+            if (page < pages.Count)
                 pages[page].Invalidate(true);
         }
 
@@ -935,11 +933,9 @@ namespace Clipper
             if (!pages[index].Visible)
             {
                 page = index;
-                slide.Value = 0;
                 Place();
                 for (int i = 0; i < pages.Count; i++)
                     pages[i].Visible = i == index;
-                slide.To(1);
                 nav.Select(index);
                 if (index == 2)
                     statistics.Reload();
@@ -951,12 +947,12 @@ namespace Clipper
 
         static FlowLayoutPanel Row(params Control[] controls)
         {
-            FlowLayoutPanel row = new Strip { Dock = DockStyle.Top, Height = Theme.P(68), Padding = new Padding(0, Theme.P(14), 0, Theme.P(14)), WrapContents = false };
+            FlowLayoutPanel row = new Strip { Dock = DockStyle.Top, Height = Theme.P(46), Padding = new Padding(0, Theme.P(8), 0, Theme.P(8)), WrapContents = false };
             row.Controls.AddRange(controls);
             return row;
         }
 
-        Label detected = new Label { Size = new Size(Theme.P(290), Theme.P(30)), ForeColor = Color.White, BackColor = Theme.Surface, TextAlign = ContentAlignment.MiddleRight };
+        Label detected = new Label { Size = new Size(Theme.P(290), Theme.P(26)), ForeColor = Color.White, BackColor = Theme.Surface, TextAlign = ContentAlignment.MiddleRight };
 
         public void ShowStatus(string state, string info, bool active, float ratio)
         {
@@ -990,7 +986,7 @@ namespace Clipper
             gallery.Deleted = () => Selected(Recycle);
             gallery.Located = () => Selected(path => Process.Start("explorer.exe", "/select,\"" + path + "\""));
             card.Dock = DockStyle.Top;
-            card.Height = Theme.P(108);
+            card.Height = Theme.P(48);
             toggle = new Pill("Pause", 110, () => Toggle());
             panel.Controls.Add(gallery);
             panel.Controls.Add(Row(
@@ -1157,14 +1153,14 @@ namespace Clipper
                 Smooth back = new Smooth();
                 back.Paint += (s, e) =>
                 {
-                    Theme.Fill(e.Graphics, new RectangleF(0, 0, back.Width - 1, back.Height - 1), Theme.P(12), Theme.Surface);
-                    Theme.Write(e.Graphics, label, 10, Color.White, new RectangleF(Theme.P(18), 0, Theme.P(230), back.Height));
+                    Theme.Fill(e.Graphics, new RectangleF(0, 0, back.Width, back.Height - 1), 0, Theme.Surface);
+                    Theme.Write(e.Graphics, label, 9, Color.White, new RectangleF(Theme.P(12), 0, Theme.P(230), back.Height));
                 };
-                back.SetBounds(0, top, Theme.P(560), Theme.P(50));
-                control.Location = new Point(back.Width - control.Width - Theme.P(18), (back.Height - control.Height) / 2);
+                back.SetBounds(0, top, Theme.P(560), Theme.P(36));
+                control.Location = new Point(back.Width - control.Width - Theme.P(12), (back.Height - control.Height) / 2);
                 back.Controls.Add(control);
                 into.Controls.Add(back);
-                top += Theme.P(58);
+                top += Theme.P(36);
             };
             int[] heights = { 720, 1080, 1440, 0 };
             int[] rates = { 30, 60, 120 };
@@ -1334,9 +1330,9 @@ namespace Clipper
             panel.Controls.Add(sounds);
             panel.Controls.Add(online);
             panel.Controls.Add(looks);
-            panel.Controls.Add(new Sheet { Dock = DockStyle.Top, Height = Theme.P(12) });
+            panel.Controls.Add(new Sheet { Dock = DockStyle.Top, Height = Theme.P(8) });
             panel.Controls.Add(tabs);
-            FlowLayoutPanel actions = Row(new Pill("Apply settings", 160, () =>
+            FlowLayoutPanel actions = Row(new Pill("Apply settings", 130, () =>
             {
                 try
                 {

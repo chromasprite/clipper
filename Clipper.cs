@@ -35,7 +35,7 @@ namespace Clipper
         public bool AppSound = true;
         public bool Count = true;
         public string CloudToken = "";
-        public string Skin = "Sunset";
+        public string Skin = "Graphite";
         public string Roster = "";
         public Keys Hotkey = Keys.F4;
         public string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Clips");
@@ -668,7 +668,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 25;
+        public const int Version = 26;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 
