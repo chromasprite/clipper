@@ -1391,10 +1391,11 @@ namespace Clipper
             var appSound = new Toggle(settings.AppSound);
             var share = new Toggle(settings.Count);
             var token = new TextBox { Text = settings.CloudToken, Width = Theme.P(290), BackColor = Theme.Raised, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle, UseSystemPasswordChar = true };
+            var invite = new TextBox { Text = settings.Invite, Width = Theme.P(290), BackColor = Theme.Raised, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle, UseSystemPasswordChar = true };
             Pill storage = null;
             storage = new Pill("Check storage", 290, () =>
             {
-                Settings entered = new Settings { CloudToken = token.Text };
+                Settings entered = new Settings { CloudToken = token.Text, Invite = invite.Text };
                 storage.Text = "Checking...";
                 ThreadPool.QueueUserWorkItem(state =>
                 {
@@ -1403,7 +1404,7 @@ namespace Clipper
                     catch (Exception error)
                     {
                         global::Clipper.Log.Add("Storage check failed: " + error.Message);
-                        result = error is InvalidOperationException ? "Key not accepted" : "Could not connect";
+                        result = error is InvalidOperationException ? "Invite code needed or wrong" : "Could not connect";
                     }
                     BeginInvoke((Action)(() => storage.Text = result));
                 });
@@ -1481,15 +1482,7 @@ namespace Clipper
             into = online;
             top = 0;
             add("Upload key", token);
-            add("Send to the server owner", new Pill("Copy my key", 290, () =>
-            {
-                try
-                {
-                    Clipboard.SetText(token.Text);
-                    MessageBox.Show("Key copied. It needs to be in UPLOAD_TOKENS in Cloudflare before uploads work.", "Clipper");
-                }
-                catch (Exception error) { MessageBox.Show(error.Message, "Clipper"); }
-            }) { BackColor = Theme.Surface });
+            add("Invite code", invite);
             add("Storage", storage);
             looks = new Looks(Wear);
             var tabs = new Segments(new[] { "General", "Audio", "Cloud", "Themes" }, 0) { Dock = DockStyle.Top, BackColor = Theme.Back };
@@ -1533,6 +1526,7 @@ namespace Clipper
                     settings.Sound = sound.Checked;
                     settings.Count = share.Checked;
                     settings.CloudToken = token.Text.Trim();
+                    settings.Invite = invite.Text.Trim();
                     settings.Startup = startup.Checked;
                     settings.Folder = folder.Text;
                     settings.Save();

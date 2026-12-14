@@ -38,7 +38,7 @@ namespace Clipper
             }
         }
 
-        static string Request(Settings settings, string route, string body)
+        static string Request(Settings settings, string route, string body, bool join = true)
         {
             HttpWebRequest request = (HttpWebRequest)WebRequest.Create(Secure(Server + route));
             request.Headers["Authorization"] = "Bearer " + settings.CloudToken.Trim();
@@ -56,7 +56,15 @@ namespace Clipper
                 using (var reader = new StreamReader(request.GetResponse().GetResponseStream()))
                     return reader.ReadToEnd();
             }
-            catch (WebException error) { throw Explain(error); }
+            catch (WebException error)
+            {
+                HttpWebResponse response = error.Response as HttpWebResponse;
+                if (!join || response == null || response.StatusCode != HttpStatusCode.Unauthorized || settings.Invite.Trim().Length == 0)
+                    throw Explain(error);
+                response.Close();
+                Request(settings, "/api/join", settings.Invite.Trim(), false);
+                return Request(settings, route, body, false);
+            }
         }
 
         static void Put(string address, string path, Action<float> progress)

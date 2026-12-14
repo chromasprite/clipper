@@ -9,12 +9,14 @@ const sha256 = async value => hex(await crypto.subtle.digest("SHA-256", encoder.
 
 const hmac = async (key, value) => crypto.subtle.sign("HMAC", await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]), encoder.encode(value));
 
+const bearer = request => (request.headers.get("Authorization") || "").replace(/^Bearer /, "");
+
 async function allowed(request, env) {
-  const sent = await sha256((request.headers.get("Authorization") || "").replace(/^Bearer /, ""));
+  const sent = await sha256(bearer(request));
   for (const token of (env.UPLOAD_TOKENS || "").split(",").map(value => value.trim()).filter(value => value.length >= 24))
     if (await sha256(token) === sent)
       return true;
-  return false;
+  return await env.CLIPS.head(`keys/${sent}`) !== null;
 }
 
 export async function presign(env, key, size, now) {
@@ -48,8 +50,16 @@ async function used(env) {
 }
 
 async function api(request, env, url) {
+  if (request.method === "POST" && url.pathname === "/api/join") {
+    const invite = (env.INVITE_CODE || "").trim();
+    if (invite.length < 12 || bearer(request).length < 24 || await sha256(await request.text()) !== await sha256(invite))
+      return text("That invite code was not accepted.", 401);
+    await env.CLIPS.put(`keys/${await sha256(bearer(request))}`, "");
+    return text("Joined.");
+  }
+
   if (!await allowed(request, env))
-    return text("That upload key was not accepted.", 401);
+    return text("Add your invite code in Settings, Cloud.", 401);
 
   if (request.method === "GET" && url.pathname === "/api/usage")
     return text(`${await used(env)} ${env.QUOTA_BYTES}`);

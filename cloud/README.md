@@ -9,7 +9,7 @@ A Cloudflare Worker and R2 bucket that host clips uploaded from Clipper.
 3. Clipper sends the video straight to R2.
 4. The Worker checks the file is an MP4 and returns `https://<worker>/v/<random id>.mp4`.
 
-No database is used. Nothing expires. When storage is full, new uploads are refused.
+No database is used. Nothing expires unless you add an R2 lifecycle rule. When storage is full, new uploads are refused.
 
 ## Setup in the Cloudflare dashboard
 
@@ -32,11 +32,13 @@ Menu names may differ slightly.
 | `ACCOUNT_ID` | Secret | your Account ID |
 | `R2_ACCESS_KEY_ID` | Secret | from step 4 |
 | `R2_SECRET_ACCESS_KEY` | Secret | from step 4 |
-| `UPLOAD_TOKENS` | Secret | one key per person, separated by commas |
+| `INVITE_CODE` | Secret | a password you make up, at least 12 characters |
 
-Clipper makes each person's upload key the first time it starts. Get it with **Settings > Cloud > Copy my key**. Keys shorter than 24 characters are ignored. To remove someone, delete their key.
+Clipper makes each person's upload key the first time it starts. A friend types the invite code into **Settings > Cloud > Invite code** once, and Clipper registers their key by itself. Only give the code to people you want uploading, and never put it in this repository.
 
-9. In Clipper, open **Settings > Cloud**, press **Check storage** once your key is in `UPLOAD_TOKENS`. The app always connects to `https://clipper-cloud.chromasprite.workers.dev`. To use your own Worker, change `Server` in `Cloud.cs` and rebuild.
+Registered keys are stored in the bucket under `keys/`. To remove someone, change `INVITE_CODE` and delete everything under `keys/`, then send the new code to the people you are keeping. `UPLOAD_TOKENS` (keys separated by commas) still works if you would rather add keys by hand.
+
+9. In Clipper, open **Settings > Cloud**, enter the invite code, press **Check storage**, then **Apply settings**. The app always connects to `https://clipper-cloud.chromasprite.workers.dev`. To use your own Worker, change `Server` in `Cloud.cs` and rebuild.
 
 Never put these keys or secrets in this repository.
 
@@ -50,7 +52,7 @@ Needs Node.js. Do steps 1, 2 and 4 above, then in this folder:
     npx wrangler secret put ACCOUNT_ID
     npx wrangler secret put R2_ACCESS_KEY_ID
     npx wrangler secret put R2_SECRET_ACCESS_KEY
-    npx wrangler secret put UPLOAD_TOKENS
+    npx wrangler secret put INVITE_CODE
 
 ## Test after deploying
 
