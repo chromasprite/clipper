@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -10,11 +11,12 @@ namespace Clipper
 {
     class Skin
     {
-        public string Name;
-        public Color Back, Surface, Raised, Accent, Warm, Muted;
-        public Action<Graphics, Rectangle> Art;
+        public string Name, Art, Face = "Segoe UI";
+        public Color Back, Surface, Raised, Accent, Warm, Muted, Text = Color.FromArgb(255, 255, 255);
+        public int Rounding = 2, Spacing = 0, Strength = 30;
+        public bool Own;
 
-        public Skin(string name, int back, int surface, int raised, int accent, int warm, int muted, Action<Graphics, Rectangle> art)
+        public Skin(string name, int back, int surface, int raised, int accent, int warm, int muted, string art)
         {
             Name = name;
             Back = Color.FromArgb(255, Color.FromArgb(back));
@@ -25,41 +27,108 @@ namespace Clipper
             Muted = Color.FromArgb(255, Color.FromArgb(muted));
             Art = art;
         }
+
+        public Skin Copy(string name)
+        {
+            Skin copy = (Skin)MemberwiseClone();
+            copy.Name = name;
+            copy.Own = true;
+            return copy;
+        }
     }
 
     static class Themes
     {
-        public static Skin[] All =
+        public static Dictionary<string, Action<Graphics, Rectangle>> Arts = new Dictionary<string, Action<Graphics, Rectangle>>
         {
-            new Skin("Graphite", 0x18191B, 0x202225, 0x2E3135, 0x347EDE, 0x347EDE, 0x8E949C, null),
-            new Skin("Deepwoken", 0x04100D, 0x0A1C17, 0x142E26, 0x2E8C70, 0x68B292, 0x8AAA9E, Depths),
-            new Skin("Retro studs", 0x565C66, 0x30343C, 0x444A56, 0xD6342C, 0xF59C1E, 0xC6CBD6, Studs),
-            new Skin("Synthwave", 0x16082A, 0x24103C, 0x381C58, 0xFF38A0, 0x785AFF, 0xB49CD0, Synth),
-            new Skin("Sakura", 0x22141E, 0x34202E, 0x4A2E42, 0xE86A9A, 0xFFA4B4, 0xC8A4B8, Petals),
-            new Skin("Terminal", 0x040A04, 0x0A140A, 0x142614, 0x24963C, 0x50BE50, 0x7CAA7C, Scanlines),
-            new Skin("Ocean", 0x06122A, 0x0C1E40, 0x14305C, 0x2482E0, 0x30C8D2, 0x8CAACC, Bubbles),
-            new Skin("Soundwave", 0x100C14, 0x1C1622, 0x2C2436, 0x8E5CF6, 0x3CC8F0, 0xA49AB4, Equalizer)
+            { "Depths", Depths }, { "Studs", Studs }, { "Sunset grid", Synth }, { "Petals", Petals }, { "Scanlines", Scanlines }, { "Bubbles", Bubbles }, { "Equalizer", Equalizer }
+        };
+
+        public static List<Skin> All = new List<Skin>
+        {
+            new Skin("Graphite", 0x18191B, 0x202225, 0x2E3135, 0x347EDE, 0x347EDE, 0x8E949C, "None"),
+            new Skin("Deepwoken", 0x04100D, 0x0A1C17, 0x142E26, 0x2E8C70, 0x68B292, 0x8AAA9E, "Depths"),
+            new Skin("Retro studs", 0x565C66, 0x30343C, 0x444A56, 0xD6342C, 0xF59C1E, 0xC6CBD6, "Studs"),
+            new Skin("Synthwave", 0x16082A, 0x24103C, 0x381C58, 0xFF38A0, 0x785AFF, 0xB49CD0, "Sunset grid"),
+            new Skin("Sakura", 0x22141E, 0x34202E, 0x4A2E42, 0xE86A9A, 0xFFA4B4, 0xC8A4B8, "Petals"),
+            new Skin("Terminal", 0x040A04, 0x0A140A, 0x142614, 0x24963C, 0x50BE50, 0x7CAA7C, "Scanlines"),
+            new Skin("Ocean", 0x06122A, 0x0C1E40, 0x14305C, 0x2482E0, 0x30C8D2, 0x8CAACC, "Bubbles"),
+            new Skin("Soundwave", 0x100C14, 0x1C1622, 0x2C2436, 0x8E5CF6, 0x3CC8F0, 0xA49AB4, "Equalizer")
         };
 
         public static Skin Current = All[0];
         static Bitmap backdrop;
         static Image picture;
 
+        static string Saved { get { return Path.Combine(Settings.Root, "themes", "custom.txt"); } }
+
+        static Themes()
+        {
+            try
+            {
+                if (File.Exists(Saved))
+                    foreach (string[] part in File.ReadAllLines(Saved).Select(line => line.Split('|')).Where(part => part.Length == 13))
+                        All.Add(new Skin(part[0], int.Parse(part[2]), int.Parse(part[3]), int.Parse(part[4]), int.Parse(part[5]), int.Parse(part[6]), int.Parse(part[7]), part[1]) { Text = Color.FromArgb(int.Parse(part[8])), Rounding = int.Parse(part[9]), Face = part[10], Spacing = int.Parse(part[11]), Strength = int.Parse(part[12]), Own = true });
+            }
+            catch (Exception error) { Log.Add("Could not load your themes: " + error.Message); }
+        }
+
+        public static void Store()
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Saved));
+            File.WriteAllLines(Saved, All.Where(skin => skin.Own).Select(skin => string.Join("|", new object[] { skin.Name, skin.Art, skin.Back.ToArgb(), skin.Surface.ToArgb(), skin.Raised.ToArgb(), skin.Accent.ToArgb(), skin.Warm.ToArgb(), skin.Muted.ToArgb(), skin.Text.ToArgb(), skin.Rounding, skin.Face, skin.Spacing, skin.Strength })).ToArray());
+        }
+
+        public static void Add(string wanted)
+        {
+            string name = string.Concat(wanted.Split(Path.GetInvalidFileNameChars())).Replace("|", "").Trim();
+            if (name == "")
+                name = "My theme";
+            string free = name;
+            for (int i = 2; All.Any(skin => string.Equals(skin.Name, free, StringComparison.OrdinalIgnoreCase)); i++)
+                free = name + " " + i;
+            if (File.Exists(Picture(Current.Name)))
+                File.Copy(Picture(Current.Name), Picture(free), true);
+            Current = Current.Copy(free);
+            All.Add(Current);
+            Store();
+        }
+
+        public static void Remove()
+        {
+            if (!Current.Own)
+                return;
+            File.Delete(Picture(Current.Name));
+            All.Remove(Current);
+            Store();
+        }
+
         public static string Picture(string name)
         {
             return Path.Combine(Settings.Root, "themes", name + ".png");
         }
 
+        static Color Apart(Color color, params Color[] taken)
+        {
+            while (taken.Contains(color))
+                color = Color.FromArgb(color.R, color.G, (color.B + 1) % 256);
+            return color;
+        }
+
         public static void Use(string name, Control root)
         {
-            Skin old = Current;
+            Color[] old = { Theme.Back, Theme.Surface, Theme.Raised, Theme.Text, Theme.Muted };
             Current = All.FirstOrDefault(skin => skin.Name == name) ?? All[0];
             Theme.Back = Current.Back;
-            Theme.Surface = Current.Surface;
-            Theme.Raised = Current.Raised;
+            Theme.Surface = Apart(Current.Surface, Theme.Back);
+            Theme.Raised = Apart(Current.Raised, Theme.Back, Theme.Surface);
+            Theme.Text = Current.Text;
+            Theme.Muted = Apart(Current.Muted, Theme.Text);
             Theme.Accent = Current.Accent;
             Theme.Warm = Current.Warm;
-            Theme.Muted = Current.Muted;
+            Theme.Rounding = Current.Rounding;
+            Theme.Spacing = Current.Spacing;
+            Theme.Face = Current.Face;
             if (picture != null)
                 picture.Dispose();
             picture = null;
@@ -77,24 +146,27 @@ namespace Clipper
             root.Invalidate(true);
         }
 
-        static void Recolor(Control control, Skin old)
+        static void Recolor(Control control, Color[] old)
         {
-            if (control.BackColor == old.Back)
-                control.BackColor = Current.Back;
-            else if (control.BackColor == old.Surface)
-                control.BackColor = Current.Surface;
-            else if (control.BackColor == old.Raised)
-                control.BackColor = Current.Raised;
-            if (control.ForeColor == old.Muted)
-                control.ForeColor = Current.Muted;
+            if (control.BackColor == old[0])
+                control.BackColor = Theme.Back;
+            else if (control.BackColor == old[1])
+                control.BackColor = Theme.Surface;
+            else if (control.BackColor == old[2])
+                control.BackColor = Theme.Raised;
+            if (control.ForeColor == old[3])
+                control.ForeColor = Theme.Text;
+            else if (control.ForeColor == old[4])
+                control.ForeColor = Theme.Muted;
             foreach (Control child in control.Controls)
                 Recolor(child, old);
+            control.Invalidate();
         }
 
         public static void Backdrop(Graphics graphics, Control control)
         {
             MainForm form = control.FindForm() as MainForm;
-            if (form == null || Current.Art == null && picture == null || form.ClientSize.Width < 1 || form.ClientSize.Height < 1)
+            if (form == null || !Arts.ContainsKey(Current.Art) && picture == null || form.ClientSize.Width < 1 || form.ClientSize.Height < 1)
                 return;
             if (backdrop == null || backdrop.Size != form.ClientSize)
             {
@@ -112,14 +184,14 @@ namespace Clipper
         {
             graphics.Clear(Current.Back);
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            if (Current.Art != null)
-                Current.Art(graphics, area);
+            if (Arts.ContainsKey(Current.Art))
+                Arts[Current.Art](graphics, area);
             if (picture == null)
                 return;
             float scale = Math.Max(area.Width / (float)picture.Width, area.Height / (float)picture.Height);
             using (var faded = new ImageAttributes())
             {
-                faded.SetColorMatrix(new ColorMatrix { Matrix33 = 0.3f });
+                faded.SetColorMatrix(new ColorMatrix { Matrix33 = Current.Strength / 100f });
                 graphics.DrawImage(picture, new Rectangle((int)(area.Width - picture.Width * scale) / 2, (int)(area.Height - picture.Height * scale) / 2, (int)(picture.Width * scale), (int)(picture.Height * scale)), 0, 0, picture.Width, picture.Height, GraphicsUnit.Pixel, faded);
             }
         }
@@ -223,7 +295,7 @@ namespace Clipper
         public Swatch(Skin skin, Action click)
         {
             this.skin = skin;
-            Size = new Size(Theme.P(275), Theme.P(86));
+            Size = new Size(Theme.P(228), Theme.P(70));
             Cursor = Cursors.Hand;
             Click += (s, e) => click();
         }
@@ -238,14 +310,14 @@ namespace Clipper
                 e.Graphics.SetClip(path);
                 using (var brush = new SolidBrush(skin.Back))
                     e.Graphics.FillPath(brush, path);
-                if (skin.Art != null)
-                    skin.Art(e.Graphics, new Rectangle(0, 0, Width, Height));
+                if (Themes.Arts.ContainsKey(skin.Art))
+                    Themes.Arts[skin.Art](e.Graphics, new Rectangle(0, 0, Width, Height));
                 e.Graphics.Restore(state);
                 using (var pen = new Pen(Themes.Current == skin ? Color.White : Theme.Mix(skin.Raised, Color.White, hover.Value * 0.5f), Theme.P(2)))
                     e.Graphics.DrawPath(pen, path);
             }
             Theme.Fill(e.Graphics, new RectangleF(Theme.P(12), Height - Theme.P(40), Width - Theme.P(24), Theme.P(30)), Theme.P(9), skin.Surface);
-            Theme.Write(e.Graphics, skin.Name, 10, Color.White, new RectangleF(Theme.P(22), Height - Theme.P(40), Width, Theme.P(30)), StringAlignment.Near, FontStyle.Bold);
+            Theme.Write(e.Graphics, skin.Name, 10, skin.Text, new RectangleF(Theme.P(22), Height - Theme.P(40), Width, Theme.P(30)), StringAlignment.Near, FontStyle.Bold);
             using (var accent = new SolidBrush(skin.Accent))
                 e.Graphics.FillRectangle(accent, Width - Theme.P(58), Height - Theme.P(32), Theme.P(14), Theme.P(14));
             using (var warm = new SolidBrush(skin.Warm))

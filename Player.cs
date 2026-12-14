@@ -128,7 +128,7 @@ namespace Clipper
             float middle = Height / 2f;
             float thickness = Theme.P(3) + hover.Value * Theme.P(2);
             Theme.Fill(e.Graphics, new RectangleF(Theme.P(8), middle - thickness / 2, Width - Theme.P(16), thickness), 0, Theme.Raised);
-            Theme.Highlight(e.Graphics, new RectangleF(Theme.P(8), middle - thickness / 2, x - Theme.P(8), thickness), 0, 0);
+            Theme.Fill(e.Graphics, new RectangleF(Theme.P(8), middle - thickness / 2, x - Theme.P(8), thickness), 0, Theme.Warm);
             Theme.Fill(e.Graphics, new RectangleF(x - Theme.P(3), middle - Theme.P(8), Theme.P(6), Theme.P(16)), Theme.P(1), Color.White);
         }
     }
@@ -165,7 +165,7 @@ namespace Clipper
         {
             if (e.Button == MouseButtons.Left && box == null && Area.Contains(e.Location))
             {
-                box = new TextBox { Text = Text, Font = Font, BackColor = Theme.Raised, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, Bounds = new Rectangle(0, Theme.P(3), Math.Min(Width, Theme.P(460)), Height) };
+                box = new TextBox { Text = Text, Font = Font, BackColor = Theme.Raised, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle, Bounds = new Rectangle(0, Theme.P(3), Math.Min(Width, Theme.P(460)), Height) };
                 box.LostFocus += (s, args) => Finish(true);
                 Controls.Add(box);
                 box.Focus();
@@ -210,7 +210,7 @@ namespace Clipper
                 return;
             RectangleF area = Area;
             Theme.Fill(e.Graphics, area, Theme.P(9), Theme.Mix(Theme.Back, Theme.Raised, hover.Value));
-            Theme.Write(e.Graphics, Text, 13, Color.White, new RectangleF(Theme.P(6), 0, area.Width - Theme.P(36), Height), StringAlignment.Near, FontStyle.Bold);
+            Theme.Write(e.Graphics, Text, 13, Theme.Text, new RectangleF(Theme.P(6), 0, area.Width - Theme.P(36), Height), StringAlignment.Near, FontStyle.Bold);
             if (hover.Value < 0.02f)
                 return;
             var saved = e.Graphics.Save();
