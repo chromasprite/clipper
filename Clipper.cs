@@ -43,6 +43,10 @@ namespace Clipper
 
         public bool HasSound { get { return Audio || Mic; } }
 
+        public string Game { get; set; }
+
+        public string Only { get { return App == "auto" ? Game ?? "" : App; } }
+
         public static string Describe(Keys key)
         {
             Keys code = key & Keys.KeyCode;
@@ -193,7 +197,7 @@ namespace Clipper
 
         public string Detail
         {
-            get { return stopped ? "" : waiting ? "Open " + settings.App + " to start recording" : names[mode] + "  |  " + Math.Min(Math.Max(0, Segments().Length - 1), settings.Seconds) + " of " + settings.Seconds + " seconds ready"; }
+            get { return stopped ? "" : waiting ? "Open " + (settings.App == "auto" ? "a game" : settings.App) + " to start recording" : (settings.App == "auto" ? settings.Game + "  |  " : "") + names[mode] + "  |  " + Math.Min(Math.Max(0, Segments().Length - 1), settings.Seconds) + " of " + settings.Seconds + " seconds ready"; }
         }
 
         static string[] Segments()
@@ -308,6 +312,22 @@ namespace Clipper
         {
             if (stopped)
                 return;
+            if (settings.App == "auto")
+            {
+                string game = Games.Detect();
+                if (game != "" && game != settings.Game)
+                {
+                    Log.Add("Detected game: " + game);
+                    settings.Game = game;
+                    if (process != null && !process.HasExited)
+                    {
+                        process.Kill();
+                        process.WaitForExit();
+                    }
+                    Launch();
+                    return;
+                }
+            }
             if (waiting)
             {
                 if (Window() != IntPtr.Zero)
@@ -394,7 +414,7 @@ namespace Clipper
 
         IntPtr Window()
         {
-            return Process.GetProcessesByName(settings.App).Select(found => found.MainWindowHandle).FirstOrDefault(found => found != IntPtr.Zero && !IsIconic(found));
+            return settings.Only == "" ? IntPtr.Zero : Process.GetProcessesByName(settings.Only).Select(found => found.MainWindowHandle).FirstOrDefault(found => found != IntPtr.Zero && !IsIconic(found));
         }
 
         public static bool CanCaptureApps()
@@ -577,7 +597,7 @@ namespace Clipper
             if (saving)
                 return;
             saving = true;
-            string game = settings.App.Length > 0 ? settings.App : Stats.Foreground();
+            string game = settings.App.Length > 0 ? settings.Only : Stats.Foreground();
             int length = (int)Math.Round(recorder.Ready * settings.Seconds);
             bool audible = settings.Sound && (Mixer.Isolated || !settings.Audio);
             if (audible)
@@ -645,7 +665,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 23;
+        public const int Version = 24;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 

@@ -1204,14 +1204,14 @@ namespace Clipper
                 });
             }) { BackColor = Theme.Surface };
             Panel online = new Sheet { Dock = DockStyle.Fill, Visible = false };
-            List<KeyValuePair<string, string>> windows = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("", "Whole screen"), new KeyValuePair<string, string>("RobloxPlayerBeta", "Roblox") };
+            List<KeyValuePair<string, string>> windows = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("", "Whole screen"), new KeyValuePair<string, string>("auto", "Auto-detect game"), new KeyValuePair<string, string>("RobloxPlayerBeta", "Roblox") };
             Pill source = Picker(() =>
             {
                 foreach (Process found in Process.GetProcesses())
                     if (found.MainWindowHandle != IntPtr.Zero && found.Id != Process.GetCurrentProcess().Id && !windows.Any(window => window.Key == found.ProcessName))
                         windows.Add(new KeyValuePair<string, string>(found.ProcessName, found.ProcessName));
                 return windows;
-            }, only == "" ? "Whole screen" : only == "RobloxPlayerBeta" ? "Roblox" : only, id => only = id);
+            }, only == "" ? "Whole screen" : only == "auto" ? "Auto-detect game" : only == "RobloxPlayerBeta" ? "Roblox" : only, id => only = id);
             var folder = new TextBox { Text = settings.Folder, Width = Theme.P(250), BackColor = Theme.Raised, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
 
             add("Record", source);

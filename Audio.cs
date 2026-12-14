@@ -391,7 +391,7 @@ namespace Clipper
             else if (settings.Audio && settings.App.Length > 0 && settings.AppSound)
             {
                 Dictionary<int, Entry> processes = Processes();
-                List<int> chosen = processes.Values.Where(entry => string.Equals(Path.GetFileNameWithoutExtension(entry.Name), settings.App, StringComparison.OrdinalIgnoreCase)).Select(entry => entry.Id).ToList();
+                List<int> chosen = processes.Values.Where(entry => string.Equals(Path.GetFileNameWithoutExtension(entry.Name), settings.Only, StringComparison.OrdinalIgnoreCase)).Select(entry => entry.Id).ToList();
                 foreach (int id in chosen.Where(id => !Ancestors(processes, id).Any(chosen.Contains)))
                 {
                     int target = id;
