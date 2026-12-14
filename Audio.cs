@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -220,13 +221,18 @@ namespace Clipper
                 if ((flags & 2) == 0)
                     Marshal.Copy(data, samples, 0, samples.Length);
                 capture.ReleaseBuffer(frames);
+                if ((flags & 1) != 0 && pending.Count > 0)
+                    Log.Add("Sound: Windows dropped some audio.");
                 if (pending.Count == 0)
                     pending.AddRange(new short[9600]);
                 pending.AddRange(samples);
                 capture.GetNextPacketSize(out size);
             }
             if (pending.Count > 96000)
+            {
+                Log.Add("Sound: too much built up, skipping ahead.");
                 pending.RemoveRange(0, pending.Count - 9600);
+            }
         }
 
         public void Mix(int[] mix)
@@ -455,10 +461,23 @@ namespace Clipper
             Stopwatch scan = new Stopwatch();
             long written = 0;
             int[] mix = new int[960];
-            byte[] bytes = new byte[1920];
+            BlockingCollection<byte[]> queue = new BlockingCollection<byte[]>();
             try
             {
                 Stream output = target.StandardInput.BaseStream;
+                new Thread(() =>
+                {
+                    try
+                    {
+                        foreach (byte[] chunk in queue.GetConsumingEnumerable())
+                        {
+                            output.Write(chunk, 0, chunk.Length);
+                            output.Flush();
+                        }
+                    }
+                    catch (IOException) { }
+                    catch (ObjectDisposedException) { }
+                }) { IsBackground = true, Priority = ThreadPriority.Highest }.Start();
                 while (!target.HasExited)
                 {
                     if (!scan.IsRunning || scan.ElapsedMilliseconds > 1000)
@@ -480,22 +499,24 @@ namespace Clipper
                         Array.Clear(mix, 0, mix.Length);
                         foreach (Source source in sources.Values)
                             source.Mix(mix);
+                        byte[] bytes = new byte[1920];
                         for (int i = 0; i < mix.Length; i++)
                         {
                             mix[i] = Math.Max(short.MinValue, Math.Min(short.MaxValue, mix[i]));
                             bytes[i * 2] = (byte)mix[i];
                             bytes[i * 2 + 1] = (byte)(mix[i] >> 8);
                         }
-                        output.Write(bytes, 0, bytes.Length);
+                        queue.Add(bytes);
                     }
-                    output.Flush();
+                    if (queue.Count > 50)
+                        Log.Add("Sound: the video recorder is taking audio late.");
                     Thread.Sleep(10);
                 }
             }
-            catch (IOException) { }
             catch (InvalidOperationException) { }
             finally
             {
+                queue.CompleteAdding();
                 foreach (Source source in sources.Values)
                     source.Dispose();
             }
