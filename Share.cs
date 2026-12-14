@@ -13,7 +13,7 @@ namespace Clipper
         const long Limit = 19500000;
         static bool busy;
 
-        static double Seconds(string path)
+        public static double Seconds(string path)
         {
             using (Process task = Process.Start(new ProcessStartInfo(Recorder.Ffmpeg, "-hide_banner -i \"" + path + "\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true }))
             {

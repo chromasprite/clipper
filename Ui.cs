@@ -1087,6 +1087,7 @@ namespace Clipper
                 else
                     LoadClips();
             };
+            Edit.Finished = Present;
             player.Stepped = way =>
             {
                 int index = Index();
@@ -1185,6 +1186,27 @@ namespace Clipper
                 return;
             try { action(gallery.Selected.Path); }
             catch (Exception error) { MessageBox.Show(error.Message, "Clipper"); }
+        }
+
+        void Present(string source, string output)
+        {
+            if (Visible && player.Visible && player.Current == source)
+            {
+                LoadClips();
+                Watch(output);
+                return;
+            }
+            if (Visible)
+                LoadClips();
+            Toast.Pop("Clip saved");
+            Toast.Offer("New clip ready - click to watch", () =>
+            {
+                Show();
+                WindowState = FormWindowState.Normal;
+                Open(0);
+                Activate();
+                Watch(output);
+            });
         }
 
         public void Watch(string path)
