@@ -145,6 +145,18 @@ namespace Clipper
 
         public bool Editing { get { return box != null; } }
 
+        public void Edit()
+        {
+            if (box != null)
+                return;
+            box = new TextBox { Text = Text, Font = Font, BackColor = Theme.Raised, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle, Bounds = new Rectangle(0, Theme.P(3), Math.Min(Width, Theme.P(460)), Height) };
+            box.LostFocus += (s, args) => Finish(true);
+            Controls.Add(box);
+            box.Focus();
+            box.SelectAll();
+            Invalidate();
+        }
+
         RectangleF Area
         {
             get { return new RectangleF(0, Theme.P(2), Math.Min(Width - 1, TextRenderer.MeasureText(Text, Font).Width + Theme.P(44)), Height - Theme.P(5)); }
@@ -163,15 +175,8 @@ namespace Clipper
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Left && box == null && Area.Contains(e.Location))
-            {
-                box = new TextBox { Text = Text, Font = Font, BackColor = Theme.Raised, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle, Bounds = new Rectangle(0, Theme.P(3), Math.Min(Width, Theme.P(460)), Height) };
-                box.LostFocus += (s, args) => Finish(true);
-                Controls.Add(box);
-                box.Focus();
-                box.SelectAll();
-                Invalidate();
-            }
+            if (e.Button == MouseButtons.Left && Area.Contains(e.Location))
+                Edit();
             base.OnMouseDown(e);
         }
 
@@ -226,13 +231,46 @@ namespace Clipper
         }
     }
 
+    class Arrow : Smooth
+    {
+        int way;
+
+        public Arrow(int way, Action<int> click)
+        {
+            this.way = way;
+            Width = Theme.P(40);
+            Cursor = Cursors.Hand;
+            Click += (s, e) => click(way);
+        }
+
+        protected override void OnEnabledChanged(EventArgs e)
+        {
+            hover.To(0);
+            Invalidate();
+            base.OnEnabledChanged(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Theme.Fill(e.Graphics, new RectangleF(Theme.P(3), 0, Width - Theme.P(6), Height), Theme.P(2), Theme.Mix(Theme.Surface, Theme.Raised, hover.Value));
+            float x = Width / 2f, y = Height / 2f;
+            using (var pen = new Pen(Enabled ? Theme.Text : Theme.Raised, Theme.P(3)))
+                e.Graphics.DrawLines(pen, new[] { new PointF(x - way * Theme.P(4), y - Theme.P(10)), new PointF(x + way * Theme.P(5), y), new PointF(x - way * Theme.P(4), y + Theme.P(10)) });
+        }
+    }
+
     class Player : Sheet
     {
         [DllImport("mfplay.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
         static extern void MFPCreateMediaPlayer(string url, bool start, int options, IntPtr callback, IntPtr window, out IMediaPlayer player);
 
-        public Action Closed;
+        public Action Closed, Opened, Deleted;
         public Action<string> Copied, Uploaded;
+        public Action<int> Stepped;
+        Arrow previous, next;
+        Label count = new Label { Dock = DockStyle.Right, ForeColor = Theme.Muted, BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleRight };
+        ToolTip tips = new ToolTip();
         Surface surface = new Surface { Dock = DockStyle.Fill };
         Seek seek = new Seek { Dock = DockStyle.Bottom };
         Title title = new Title { Dock = DockStyle.Fill };
@@ -249,21 +287,56 @@ namespace Clipper
         {
             title.Renamed = Rename;
             time.Width = Theme.P(110);
+            count.Width = Theme.P(80);
             Panel header = new Sheet { Dock = DockStyle.Top, Height = Theme.P(34), Padding = new Padding(0, 0, 0, Theme.P(4)) };
             header.Controls.Add(title);
+            header.Controls.Add(count);
             header.Controls.Add(time);
+            previous = new Arrow(-1, Step) { Dock = DockStyle.Left };
+            next = new Arrow(1, Step) { Dock = DockStyle.Right };
+            surface.Cursor = Cursors.Hand;
+            surface.MouseClick += (s, e) =>
+            {
+                surface.Focus();
+                if (e.Button == MouseButtons.Left)
+                    Flip();
+            };
             seek.Height = Theme.P(24);
             seek.Moved = amount => Jump((long)(amount * length));
             toggle = new Pill("Pause", 80, Flip) { Primary = true };
             FlowLayoutPanel controls = new Strip { Dock = DockStyle.Bottom, Height = Theme.P(76), WrapContents = true, Padding = new Padding(0, Theme.P(4), 0, 0) };
             volume.Margin = new Padding(0, Theme.P(2), 0, 0);
             volume.Width = Theme.P(170);
-            controls.Controls.AddRange(new Control[] { new Pill("Back", 70, Close), toggle, new Pill("Open in folder", 130, () => Process.Start("explorer.exe", "/select,\"" + path + "\"")), new Pill("Copy for Discord", 160, () => Copied(path)), new Pill("Upload to Clipper Cloud", 210, () => Uploaded(path)), volume });
+            controls.Controls.AddRange(new Control[] { new Pill("Back", 70, Close), toggle, new Pill("Delete", 80, () => Deleted()), new Pill("Open in folder", 130, () => Process.Start("explorer.exe", "/select,\"" + path + "\"")), new Pill("Copy for Discord", 160, () => Copied(path)), new Pill("Upload to Clipper Cloud", 210, () => Uploaded(path)), volume });
+            tips.SetToolTip(previous, "Previous clip  (Left)");
+            tips.SetToolTip(next, "Next clip  (Right)");
+            tips.SetToolTip(controls.Controls[0], "Back to library  (Esc)");
+            tips.SetToolTip(toggle, "Space, or click the video.  Shift + Left / Right skips 5 seconds");
+            tips.SetToolTip(controls.Controls[2], "Move to Recycle Bin  (Delete)");
+            tips.SetToolTip(controls.Controls[4], "Ctrl + C");
+            tips.SetToolTip(title, "Click or press F2 to rename");
             Controls.Add(surface);
+            Controls.Add(previous);
+            Controls.Add(next);
             Controls.Add(header);
             Controls.Add(seek);
             Controls.Add(controls);
             timer.Tick += (s, e) => Poll();
+        }
+
+        public string Current { get { return path; } }
+
+        public void Number(int index, int total)
+        {
+            count.Text = index < 0 ? "" : index + 1 + " / " + total;
+            previous.Enabled = index > 0;
+            next.Enabled = index >= 0 && index < total - 1;
+        }
+
+        void Step(int way)
+        {
+            title.Finish(true);
+            Stepped(way);
         }
 
         public void Play(string file)
@@ -283,6 +356,7 @@ namespace Clipper
                 surface.Media = media;
                 surface.Focus();
                 timer.Start();
+                Opened();
             }
             catch (Exception error)
             {
@@ -413,7 +487,7 @@ namespace Clipper
             Marshal.ReleaseComObject(media);
         }
 
-        void Close()
+        public void Close()
         {
             title.Finish(true);
             Shutdown();
@@ -428,9 +502,17 @@ namespace Clipper
                 Close();
             else if (data == Keys.Space)
                 Flip();
-            else if ((data == Keys.Left || data == Keys.Right) && surface.Media != null)
+            else if (data == Keys.Left || data == Keys.Right)
+                Step(data == Keys.Left ? -1 : 1);
+            else if (data == Keys.Delete)
+                Deleted();
+            else if (data == Keys.F2)
+                title.Edit();
+            else if (data == (Keys.Control | Keys.C))
+                Copied(path);
+            else if ((data == (Keys.Shift | Keys.Left) || data == (Keys.Shift | Keys.Right)) && surface.Media != null)
             {
-                try { Jump(Read(false) + (data == Keys.Left ? -50000000 : 50000000)); }
+                try { Jump(Read(false) + (data == (Keys.Shift | Keys.Left) ? -50000000 : 50000000)); }
                 catch (COMException) { }
             }
             else

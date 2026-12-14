@@ -609,10 +609,11 @@ namespace Clipper
                 Toast.Pop("Clip saved");
             ThreadPool.QueueUserWorkItem(state =>
             {
-                string message;
+                string message, saved = null;
                 try
                 {
-                    Log.Add("Saved " + Path.GetFileName(recorder.Save()));
+                    saved = recorder.Save();
+                    Log.Add("Saved " + Path.GetFileName(saved));
                     message = null;
                     Stats.Record(length, game, settings.Count);
                 }
@@ -627,6 +628,12 @@ namespace Clipper
                     saving = false;
                     if (message != null)
                         Notify(message);
+                    else
+                        Toast.Offer("Clip saved - click to watch", () =>
+                        {
+                            Reveal(0);
+                            window.Watch(saved);
+                        });
                     if (window.Visible)
                         window.LoadClips();
                 }));
@@ -668,7 +675,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 28;
+        public const int Version = 29;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 
