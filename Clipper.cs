@@ -184,6 +184,9 @@ namespace Clipper
         bool stopped = true;
         bool worked;
         bool failed;
+        TimeSpan recorderTime, appTime;
+        Stopwatch cpu = new Stopwatch();
+        int recorderLoad, appLoad;
 
         public bool Active { get { return !stopped; } }
 
@@ -199,7 +202,7 @@ namespace Clipper
 
         public string Detail
         {
-            get { return stopped ? "" : waiting ? "Open " + (settings.App == "auto" ? "a game" + (Games.Seen == "" ? "" : "  |  Last window: " + Games.Seen) : settings.App) + (settings.App == "auto" ? "" : " to start recording") : (settings.App == "auto" ? settings.Game + "  |  " : "") + names[mode] + "  |  " + Math.Min(Math.Max(0, Segments().Length - 1), settings.Seconds) + " of " + settings.Seconds + " seconds ready"; }
+            get { return stopped ? "" : waiting ? "Open " + (settings.App == "auto" ? "a game" + (Games.Seen == "" ? "" : "  |  Last window: " + Games.Seen) : settings.App) + (settings.App == "auto" ? "" : " to start recording") : (settings.App == "auto" ? settings.Game + "  |  " : "") + names[mode] + "  |  " + Math.Min(Math.Max(0, Segments().Length - 1), settings.Seconds) + " of " + settings.Seconds + " seconds ready  |  CPU: recorder " + recorderLoad + "%, app " + appLoad + "%"; }
         }
 
         static string[] Segments()
@@ -301,6 +304,8 @@ namespace Clipper
             process.PriorityClass = ProcessPriorityClass.AboveNormal;
             uptime.Restart();
             progress.Restart();
+            recorderTime = TimeSpan.Zero;
+            cpu.Restart();
             latest = null;
             if (settings.HasSound)
             {
@@ -314,6 +319,15 @@ namespace Clipper
         {
             if (stopped)
                 return;
+            if (process != null && !process.HasExited && cpu.ElapsedMilliseconds > 0)
+            {
+                TimeSpan recorded = process.TotalProcessorTime, own = Process.GetCurrentProcess().TotalProcessorTime;
+                recorderLoad = (int)Math.Round((recorded - recorderTime).TotalMilliseconds * 100 / cpu.ElapsedMilliseconds / Environment.ProcessorCount);
+                appLoad = (int)Math.Round((own - appTime).TotalMilliseconds * 100 / cpu.ElapsedMilliseconds / Environment.ProcessorCount);
+                recorderTime = recorded;
+                appTime = own;
+                cpu.Restart();
+            }
             if (settings.App == "auto")
             {
                 string game = Games.Detect(settings.Roster);
@@ -676,7 +690,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 31;
+        public const int Version = 32;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 

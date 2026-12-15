@@ -481,7 +481,7 @@ namespace Clipper
                 }) { IsBackground = true, Priority = ThreadPriority.Highest }.Start();
                 while (!target.HasExited)
                 {
-                    if (!scan.IsRunning || scan.ElapsedMilliseconds > 1000)
+                    if (!scan.IsRunning || scan.ElapsedMilliseconds > 2000)
                     {
                         Sync(sources, settings);
                         scan.Restart();
@@ -511,7 +511,7 @@ namespace Clipper
                     }
                     if (queue.Count > 50)
                         Log.Add("Sound: the video recorder is taking audio late.");
-                    Thread.Sleep(10);
+                    Thread.Sleep(20);
                 }
             }
             catch (InvalidOperationException) { }
