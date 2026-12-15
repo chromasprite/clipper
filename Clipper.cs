@@ -186,7 +186,8 @@ namespace Clipper
         bool failed;
         TimeSpan recorderTime, appTime;
         Stopwatch cpu = new Stopwatch();
-        int recorderLoad, appLoad;
+        int recorderLoad, appLoad, lag;
+        bool measured, calibrated, retune;
 
         public bool Active { get { return !stopped; } }
 
@@ -219,6 +220,7 @@ namespace Clipper
                 Delete(file);
             mode = 0;
             worked = false;
+            calibrated = false;
             stopped = false;
             failed = false;
             Launch();
@@ -244,7 +246,7 @@ namespace Clipper
             Screen screen = settings.Screen > 0 && settings.Screen < Screen.AllScreens.Length ? Screen.AllScreens[settings.Screen] : Screen.PrimaryScreen;
             bool app = settings.App.Length > 0;
             bool scale = !app && size.Height < screen.Bounds.Height;
-            string audio = settings.HasSound ? "-itsoffset " + (settings.AudioDelay / 1000.0).ToString(System.Globalization.CultureInfo.InvariantCulture) + " -f s16le -ar 48000 -ac 2 -i pipe:0 " : "";
+            string audio = settings.HasSound ? "-itsoffset " + ((settings.AudioDelay - lag) / 1000.0).ToString(System.Globalization.CultureInfo.InvariantCulture) + " -f s16le -ar 48000 -ac 2 -i pipe:0 " : "";
             string map = settings.HasSound ? " -map 0:a" : "";
             string amd = " -c:v h264_amf -usage transcoding -quality speed -rc cbr";
             string nvidia = " -c:v h264_nvenc -preset p4 -rc cbr";
@@ -285,12 +287,27 @@ namespace Clipper
             process = new Process();
             process.StartInfo = new ProcessStartInfo(Ffmpeg)
             {
-                Arguments = "-hide_banner -loglevel warning " + Video() + " -b:v " + settings.Bitrate + "M -g " + settings.Fps + " -bsf:v dump_extra" + (settings.HasSound ? " -c:a aac -b:a 192k" : "") + " -f segment -segment_time 1 -segment_format mpegts seg%08d.ts",
+                Arguments = "-hide_banner -loglevel warning -progress pipe:1 -stats_period 0.1 " + Video() + " -b:v " + settings.Bitrate + "M -g " + settings.Fps + " -bsf:v dump_extra" + (settings.HasSound ? " -c:a aac -b:a 192k" : "") + " -f segment -segment_time 1 -segment_format mpegts seg%08d.ts",
                 WorkingDirectory = buffer,
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardInput = true,
+                RedirectStandardOutput = true,
                 RedirectStandardError = true
+            };
+            measured = false;
+            process.OutputDataReceived += (sender, e) =>
+            {
+                if (e.Data == null || sender != process || measured || !settings.HasSound || !e.Data.StartsWith("frame=") || e.Data.Trim() == "frame=0")
+                    return;
+                measured = true;
+                int found = (int)Math.Max(0, Math.Min(3000, (Stopwatch.GetTimestamp() - Mixer.Origin) * 1000 / Stopwatch.Frequency));
+                if (!calibrated && Math.Abs(found - lag) > 100)
+                {
+                    calibrated = retune = true;
+                    Log.Add("Lining up sound: video starts " + found + " ms after the audio clock.");
+                }
+                lag = found;
             };
             process.ErrorDataReceived += (sender, e) =>
             {
@@ -301,6 +318,7 @@ namespace Clipper
             process.Start();
             Job.Add(process);
             process.BeginErrorReadLine();
+            process.BeginOutputReadLine();
             process.PriorityClass = ProcessPriorityClass.AboveNormal;
             uptime.Restart();
             progress.Restart();
@@ -319,6 +337,17 @@ namespace Clipper
         {
             if (stopped)
                 return;
+            if (retune)
+            {
+                retune = false;
+                if (process != null && !process.HasExited)
+                {
+                    process.Kill();
+                    process.WaitForExit();
+                }
+                Launch();
+                return;
+            }
             if (process != null && !process.HasExited && cpu.ElapsedMilliseconds > 0)
             {
                 TimeSpan recorded = process.TotalProcessorTime, own = Process.GetCurrentProcess().TotalProcessorTime;
@@ -690,7 +719,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 32;
+        public const int Version = 33;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 

@@ -260,6 +260,7 @@ namespace Clipper
     static class Mixer
     {
         public static bool Isolated = true;
+        public static long Origin;
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         struct Entry
@@ -459,6 +460,7 @@ namespace Clipper
             }
             Dictionary<string, Source> sources = new Dictionary<string, Source>();
             Stopwatch clock = Stopwatch.StartNew();
+            Origin = Stopwatch.GetTimestamp();
             Stopwatch scan = new Stopwatch();
             long written = 0;
             int[] mix = new int[960];
