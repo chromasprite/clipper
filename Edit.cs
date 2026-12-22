@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -15,21 +16,22 @@ namespace Clipper
     {
         static List<Process> running = new List<Process>();
         static bool cancelled;
+        static object previewing = new object();
         public static bool Busy;
         public static float Progress;
         public static Action<string, string> Finished;
 
         static string Number(double value)
         {
-            return value.ToString("0.###", CultureInfo.InvariantCulture);
+            return value.ToString("0.######", CultureInfo.InvariantCulture);
         }
 
-        static string Free(string path, string suffix)
+        static string Free(string path, string suffix, string extension = ".mp4")
         {
             string stem = Path.Combine(Path.GetDirectoryName(path), Path.GetFileNameWithoutExtension(path) + " " + suffix);
-            string output = stem + ".mp4";
+            string output = stem + extension;
             for (int number = 2; File.Exists(output); number++)
-                output = stem + " " + number + ".mp4";
+                output = stem + " " + number + extension;
             return output;
         }
 
@@ -116,6 +118,96 @@ namespace Clipper
         {
             string output = Free(path, "trim");
             Begin(window, path, output, () => Run("-ss " + Number(start) + " -i \"" + path + "\" -t " + Number(length) + " -map 0:v:0 -map 0:a? -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart \"" + output + "\"", done => Progress = (float)Math.Min(0.99, done / (length * 60))));
+        }
+
+        public static void Gif(Control window, string path, double start, double length)
+        {
+            if (length > 20)
+                Toast.Pop("GIFs are capped at 20 seconds, so this one uses the first 20.");
+            length = Math.Min(length, 20);
+            string output = Free(path, "gif", ".gif");
+            Begin(window, path, output, () => Run("-ss " + Number(start) + " -i \"" + path + "\" -t " + Number(length) + " -an -vf \"fps=15,scale='min(480,iw)':-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4\" -loop 0 \"" + output + "\"", done => Progress = (float)Math.Min(0.99, done / (length * 15))));
+        }
+
+        public static void Fit(Control window, string path, double start, double length, int megabytes)
+        {
+            string output = Free(path, megabytes + "MB");
+            Begin(window, path, output, () =>
+            {
+                int rate = (int)(megabytes * 8e6 * 0.9 / length / 1000) - 128;
+                if (rate < 100)
+                    throw new Exception("That is too long to fit in " + megabytes + " MB.");
+                for (int attempt = 0; ; attempt++, rate = rate * 4 / 5)
+                {
+                    Run("-y -ss " + Number(start) + " -i \"" + path + "\" -t " + Number(length) + " -vf \"scale=-2:'min(" + (rate >= 6000 ? 1080 : rate >= 1800 ? 720 : 480) + ",ih)'" + (rate < 3000 ? ",fps=30" : "") + "\" -c:v libx264 -preset veryfast -b:v " + rate + "k -maxrate " + rate + "k -bufsize " + rate * 2 + "k -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart \"" + output + "\"", done => Progress = (float)Math.Min(0.99, done / (length * 60)));
+                    if (new FileInfo(output).Length <= megabytes * 1000000L - 200000)
+                        return;
+                    if (attempt == 2 || rate * 4 / 5 < 100)
+                        throw new Exception("Could not get it down to " + megabytes + " MB.");
+                }
+            });
+        }
+
+        public static void Frame(Control window, string path, double seconds)
+        {
+            string output = Free(path, "frame " + TimeSpan.FromSeconds(seconds).ToString(@"m\-ss"), ".png");
+            ThreadPool.QueueUserWorkItem(state =>
+            {
+                string message = null;
+                try { Recorder.Run("-ss " + Number(seconds) + " -i \"" + path + "\" -frames:v 1 \"" + output + "\"", Path.GetDirectoryName(path)); }
+                catch (Exception error) { message = "Could not grab the frame: " + error.Message; }
+                window.BeginInvoke((Action)(() =>
+                {
+                    if (message != null)
+                    {
+                        Toast.Pop(message);
+                        return;
+                    }
+                    try
+                    {
+                        using (Image image = Image.FromFile(output))
+                            Clipboard.SetImage(new Bitmap(image));
+                        Toast.Pop("Frame copied. Click to find the file.", () => Process.Start("explorer.exe", "/select,\"" + output + "\""), 4500);
+                    }
+                    catch (Exception error) { Toast.Pop("Saved the frame, but could not copy it: " + error.Message); }
+                }));
+            });
+        }
+
+        public static void Preview(string path, double seconds, Func<bool> wanted, Action<Image, int> ready)
+        {
+            const int count = 24;
+            ThreadPool.QueueUserWorkItem(state =>
+            {
+                try
+                {
+                    string folder = Path.Combine(Settings.Root, "strips");
+                    string strip = Path.Combine(folder, Path.GetFileNameWithoutExtension(path) + "-" + File.GetLastWriteTime(path).Ticks + ".jpg");
+                    lock (previewing)
+                    {
+                        if (!wanted())
+                            return;
+                        if (!File.Exists(strip))
+                        {
+                            Directory.CreateDirectory(folder);
+                            using (Process task = Process.Start(new ProcessStartInfo(Recorder.Ffmpeg, "-hide_banner -loglevel error -y -i \"" + path + "\" -an -vf \"fps=" + Number(count / seconds) + ",scale=160:90:force_original_aspect_ratio=decrease,pad=160:90:-1:-1,tile=" + count + "x1\" -frames:v 1 -q:v 4 \"" + strip + ".part.jpg\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true }))
+                            {
+                                Job.Add(task);
+                                try { task.PriorityClass = ProcessPriorityClass.BelowNormal; }
+                                catch (InvalidOperationException) { }
+                                task.StandardError.ReadToEnd();
+                                task.WaitForExit();
+                                if (task.ExitCode != 0)
+                                    return;
+                            }
+                            File.Move(strip + ".part.jpg", strip);
+                        }
+                    }
+                    using (Image source = Image.FromFile(strip))
+                        ready(new Bitmap(source), count);
+                }
+                catch (Exception error) { Log.Add("Preview failed: " + error.Message); }
+            });
         }
 
         public static void Smooth(Control window, string path, int fps, double speed, bool blend)

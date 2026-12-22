@@ -38,6 +38,9 @@ namespace Clipper
         public string Invite = "";
         public string Skin = "Graphite";
         public string Roster = "";
+        public string Window = "";
+        public int PlayVolume = 100;
+        public int PlayEnd = 0;
         public Keys Hotkey = Keys.F4;
         public string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Clips");
 
@@ -81,7 +84,23 @@ namespace Clipper
     static class Log
     {
         static List<string> lines = new List<string>();
+        static System.Threading.Timer writer;
+        static bool pending;
         public static int Version;
+
+        public static void Flush()
+        {
+            lock (lines)
+            {
+                pending = false;
+                try
+                {
+                    Directory.CreateDirectory(Settings.Root);
+                    File.WriteAllLines(Path.Combine(Settings.Root, "log.txt"), lines.ToArray());
+                }
+                catch (IOException) { }
+            }
+        }
 
         public static void Add(string line)
         {
@@ -93,12 +112,13 @@ namespace Clipper
                 if (lines.Count > 200)
                     lines.RemoveAt(0);
                 Version++;
-                try
-                {
-                    Directory.CreateDirectory(Settings.Root);
-                    File.WriteAllLines(Path.Combine(Settings.Root, "log.txt"), lines.ToArray());
-                }
-                catch (IOException) { }
+                if (pending)
+                    return;
+                pending = true;
+                if (writer == null)
+                    writer = new System.Threading.Timer(state => Flush(), null, 1000, -1);
+                else
+                    writer.Change(1000, -1);
             }
         }
 
@@ -184,6 +204,7 @@ namespace Clipper
         bool stopped = true;
         bool worked;
         bool failed;
+        int ticks;
         TimeSpan recorderTime, appTime;
         Stopwatch cpu = new Stopwatch();
         int recorderLoad, appLoad, lag;
@@ -357,7 +378,7 @@ namespace Clipper
                 appTime = own;
                 cpu.Restart();
             }
-            if (settings.App == "auto")
+            if (settings.App == "auto" && ticks++ % 2 == 0)
             {
                 string game = Games.Detect(settings.Roster);
                 if (game == "" && Window() == IntPtr.Zero)
@@ -556,6 +577,11 @@ namespace Clipper
             });
             tray.DoubleClick += (s, e) => Reveal(0);
             ThreadPool.RegisterWaitForSingleObject(wake, (state, timeout) => window.BeginInvoke((Action)(() => Reveal(0))), null, -1, false);
+            ThreadPool.QueueUserWorkItem(state =>
+            {
+                Trash.Empty(Path.Combine(settings.Folder, ".trash"));
+                Trash.Tidy();
+            });
             hotkey.Pressed = Clip;
             timer.Tick += (s, e) => Refresh();
             Apply();
@@ -713,13 +739,15 @@ namespace Clipper
             timer.Stop();
             recorder.Stop();
             tray.Visible = false;
+            Trash.Empty(Path.Combine(settings.Folder, ".trash"));
+            Log.Flush();
             ExitThread();
         }
     }
 
     static class Program
     {
-        public const int Version = 33;
+        public const int Version = 34;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 

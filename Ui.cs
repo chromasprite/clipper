@@ -68,15 +68,24 @@ namespace Clipper
             Fill(graphics, area, radius, Mix(Accent, Color.White, light));
         }
 
+        static Dictionary<string, Font> fonts = new Dictionary<string, Font>();
+
         static Font Type(float size, FontStyle style)
         {
-            try { return new Font(Face, size, style); }
-            catch (ArgumentException) { return new Font("Segoe UI", size, style); }
+            string key = Face + "|" + size + "|" + style;
+            Font font;
+            if (!fonts.TryGetValue(key, out font))
+            {
+                try { font = new Font(Face, size, style); }
+                catch (ArgumentException) { font = new Font("Segoe UI", size, style); }
+                fonts[key] = font;
+            }
+            return font;
         }
 
         public static void Write(Graphics graphics, string text, float size, Color color, RectangleF area, StringAlignment align = StringAlignment.Near, FontStyle style = FontStyle.Regular)
         {
-            using (var font = Type(size, style))
+            Font font = Type(size, style);
             using (var brush = new SolidBrush(color))
             using (var format = new StringFormat(Spacing == 0 ? StringFormat.GenericDefault : StringFormat.GenericTypographic) { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
             {
@@ -395,6 +404,7 @@ namespace Clipper
         int over = -1;
         int selected;
         public Action<int> Picked;
+        public Action Helped = delegate { };
 
         public Nav()
         {
@@ -435,6 +445,8 @@ namespace Clipper
         {
             if (Hit(e.X) >= 0)
                 Picked(Hit(e.X));
+            else if (e.X >= Width - Theme.P(112) && e.X < Width - Theme.P(78))
+                Helped();
             base.OnMouseDown(e);
         }
 
@@ -447,6 +459,8 @@ namespace Clipper
             Theme.Fill(e.Graphics, new RectangleF(Theme.P(108) + slide.Value * Theme.P(92), Height - Theme.P(2), Theme.P(92), Theme.P(2)), 0, Theme.Warm);
             for (int i = 0; i < items.Length; i++)
                 Theme.Write(e.Graphics, items[i], 9.5f, i == over || i == selected ? Theme.Text : Theme.Muted, new RectangleF(Theme.P(108 + i * 92), 0, Theme.P(92), Height), StringAlignment.Center);
+            Theme.Fill(e.Graphics, new RectangleF(Width - Theme.P(108), (Height - Theme.P(20)) / 2f, Theme.P(20), Theme.P(20)), Theme.P(10), Theme.Raised);
+            Theme.Write(e.Graphics, "?", 9, Theme.Text, new RectangleF(Width - Theme.P(108), 0, Theme.P(20), Height), StringAlignment.Center, FontStyle.Bold);
             Theme.Write(e.Graphics, "v" + Program.Version, 8.5f, Theme.Muted, new RectangleF(Width - Theme.P(70), 0, Theme.P(56), Height), StringAlignment.Far);
         }
     }
@@ -496,6 +510,7 @@ namespace Clipper
     class ClipItem
     {
         public string Path, Name, Info;
+        public bool Star;
         public Image Thumb;
         public Bitmap Ready;
         public Anim Hover;
@@ -505,10 +520,12 @@ namespace Clipper
     {
         public List<ClipItem> Items = new List<ClipItem>();
         public ClipItem Selected;
-        public Action Activated, Renamed, Deleted, Located, Copied, Uploaded, External;
+        public HashSet<ClipItem> Marked = new HashSet<ClipItem>();
+        public Action Activated, Renamed, Deleted, Located, Copied, Uploaded, External, Starred;
+        public bool Dragging;
         ContextMenu menu;
         Anim scroll;
-        ClipItem over, pressed;
+        ClipItem over, pressed, anchor;
         Point start;
         public string Empty = "";
 
@@ -519,6 +536,8 @@ namespace Clipper
             menu = new ContextMenu(new[]
             {
                 new MenuItem("Play", (s, e) => Activated()),
+                new MenuItem("Star or unstar", (s, e) => Starred()),
+                new MenuItem("Select all", (s, e) => SelectAll()),
                 new MenuItem("Rename", (s, e) => Renamed()),
                 new MenuItem("Delete", (s, e) => Deleted()),
                 new MenuItem("Copy for Discord", (s, e) => Copied()),
@@ -534,9 +553,35 @@ namespace Clipper
                 if (item.Ready != null)
                     item.Ready.Dispose();
             Items.Clear();
-            Selected = over = null;
+            Marked.Clear();
+            Selected = over = anchor = null;
             scroll.Value = scroll.Target = 0;
             Invalidate();
+        }
+
+        public List<ClipItem> Chosen()
+        {
+            return Marked.Count > 0 ? Items.Where(item => Marked.Contains(item)).ToList() : Selected == null ? new List<ClipItem>() : new List<ClipItem> { Selected };
+        }
+
+        public void SelectAll()
+        {
+            Marked = new HashSet<ClipItem>(Items);
+            Invalidate();
+        }
+
+        void Extend()
+        {
+            int from = Items.IndexOf(anchor ?? Selected), to = Items.IndexOf(Selected);
+            Marked.Clear();
+            for (int i = Math.Min(from, to); i <= Math.Max(from, to); i++)
+                if (i >= 0)
+                    Marked.Add(Items[i]);
+        }
+
+        RectangleF Star(RectangleF card)
+        {
+            return new RectangleF(card.X + Theme.P(10), card.Y + Theme.P(14), Theme.P(30), Theme.P(26));
         }
 
         int Columns { get { return Math.Max(1, Width / Theme.P(210)); } }
@@ -582,9 +627,31 @@ namespace Clipper
             if (step != 0 && Items.Count > 0)
             {
                 Selected = Items[Selected == null ? 0 : Math.Max(0, Math.Min(Items.Count - 1, Items.IndexOf(Selected) + step))];
+                if (e.Shift)
+                    Extend();
+                else
+                {
+                    Marked.Clear();
+                    anchor = Selected;
+                }
                 Reveal();
                 Invalidate();
             }
+            else if (e.Control && e.KeyCode == Keys.A)
+                SelectAll();
+            else if (e.KeyCode == Keys.Escape && Marked.Count > 0)
+            {
+                Marked.Clear();
+                Invalidate();
+            }
+            else if (Selected != null && e.KeyCode == Keys.Space)
+            {
+                if (!Marked.Remove(Selected))
+                    Marked.Add(Selected);
+                Invalidate();
+            }
+            else if (Selected != null && e.Control && e.KeyCode == Keys.D)
+                Starred();
             else if (Selected != null && e.Control && e.KeyCode == Keys.C)
                 Copied();
             else if (Selected != null && e.KeyCode == Keys.F2)
@@ -634,9 +701,11 @@ namespace Clipper
         {
             if (pressed != null && e.Button == MouseButtons.Left && (Math.Abs(e.X - start.X) > SystemInformation.DragSize.Width || Math.Abs(e.Y - start.Y) > SystemInformation.DragSize.Height))
             {
-                string path = pressed.Path;
+                string[] paths = Marked.Contains(pressed) ? Chosen().Select(item => item.Path).ToArray() : new[] { pressed.Path };
                 pressed = null;
-                DoDragDrop(new DataObject(DataFormats.FileDrop, new[] { path }), DragDropEffects.Copy);
+                Dragging = true;
+                try { DoDragDrop(new DataObject(DataFormats.FileDrop, paths), DragDropEffects.Copy); }
+                finally { Dragging = false; }
                 return;
             }
             ClipItem hit = Hit(e.Location);
@@ -663,13 +732,37 @@ namespace Clipper
         protected override void OnMouseDown(MouseEventArgs e)
         {
             Focus();
-            Selected = Hit(e.Location);
+            ClipItem hit = Hit(e.Location);
+            if (hit != null && e.Button == MouseButtons.Left && (ModifierKeys & (Keys.Control | Keys.Shift)) != 0)
+            {
+                if ((ModifierKeys & Keys.Shift) != 0)
+                {
+                    Selected = hit;
+                    Extend();
+                }
+                else
+                {
+                    if (Marked.Count == 0 && Selected != null)
+                        Marked.Add(Selected);
+                    if (!Marked.Remove(hit))
+                        Marked.Add(hit);
+                    Selected = anchor = hit;
+                }
+                Invalidate();
+                base.OnMouseDown(e);
+                return;
+            }
+            if (!(e.Button == MouseButtons.Right && hit != null && Marked.Contains(hit)))
+                Marked.Clear();
+            Selected = anchor = hit;
             Invalidate();
             if (Selected != null)
             {
                 RectangleF card = Area(Items.IndexOf(Selected));
                 if (e.Button == MouseButtons.Right)
                     menu.Show(this, e.Location);
+                else if (Star(card).Contains(e.Location))
+                    Starred();
                 else if (Chip(card, 0).Contains(e.Location))
                     Renamed();
                 else if (Chip(card, 1).Contains(e.Location))
@@ -718,9 +811,19 @@ namespace Clipper
                     Theme.Fill(e.Graphics, Chip(card, chip), Theme.P(8), Color.FromArgb((int)(220 * item.Hover.Value), chip == 0 ? Theme.Raised : Theme.Danger));
                     Theme.Write(e.Graphics, chip == 0 ? "Rename" : "Delete", 8.5f, Color.FromArgb((int)(255 * item.Hover.Value), Theme.Text), Chip(card, chip), StringAlignment.Center);
                 }
+                if (item.Star || item.Hover.Value > 0.02f)
+                {
+                    Theme.Fill(e.Graphics, Star(card), Theme.P(8), Color.FromArgb(item.Star ? 200 : (int)(160 * item.Hover.Value), Theme.Raised));
+                    Theme.Write(e.Graphics, item.Star ? "\u2605" : "\u2606", 11, item.Star ? Color.FromArgb(255, 200, 80) : Color.FromArgb((int)(255 * item.Hover.Value), Theme.Text), Star(card), StringAlignment.Center);
+                }
+                if (Marked.Contains(item))
+                {
+                    Theme.Fill(e.Graphics, new RectangleF(picture.Right - Theme.P(30), picture.Bottom - Theme.P(30), Theme.P(22), Theme.P(22)), Theme.P(11), Theme.Accent);
+                    Theme.Write(e.Graphics, "\u2713", 9, Color.White, new RectangleF(picture.Right - Theme.P(30), picture.Bottom - Theme.P(30), Theme.P(22), Theme.P(22)), StringAlignment.Center, FontStyle.Bold);
+                }
                 Theme.Write(e.Graphics, item.Name, 9.5f, Theme.Text, new RectangleF(card.X + Theme.P(8), picture.Bottom + Theme.P(3), card.Width - Theme.P(16), Theme.P(22)));
                 Theme.Write(e.Graphics, item.Info, 8.5f, Theme.Muted, new RectangleF(card.X + Theme.P(8), picture.Bottom + Theme.P(22), card.Width - Theme.P(16), Theme.P(20)));
-                if (item == Selected)
+                if (item == Selected || Marked.Contains(item))
                     using (var path = Theme.Round(card, Theme.P(14)))
                     using (var pen = new Pen(Theme.Accent, Theme.P(2)))
                         e.Graphics.DrawPath(pen, path);
@@ -812,6 +915,18 @@ namespace Clipper
             Action action = clicked;
             Close();
             action();
+        }
+
+        public static void Pop(string text, Action action, int duration)
+        {
+            Pop(text);
+            if (current == null || current.IsDisposed)
+                return;
+            current.clicked = action;
+            current.Cursor = Cursors.Hand;
+            current.timer.Stop();
+            current.timer.Interval = duration;
+            current.timer.Start();
         }
 
         public static void Progress(string text, float amount)
@@ -944,20 +1059,14 @@ namespace Clipper
 
     public class MainForm : Form
     {
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        struct FileOperation
-        {
-            public IntPtr Window;
-            public uint Function;
-            public string From, To;
-            public ushort Flags;
-            public bool Aborted;
-            public IntPtr Mappings;
-            public string Title;
-        }
+        [DllImport("user32.dll")]
+        static extern int GetWindowLong(IntPtr window, int index);
 
-        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-        static extern int SHFileOperation(ref FileOperation operation);
+        [DllImport("user32.dll")]
+        static extern int SetWindowLong(IntPtr window, int index, int value);
+
+        [DllImport("user32.dll")]
+        static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
 
         public Action Toggle = delegate { };
         public Action Apply = delegate { };
@@ -969,9 +1078,13 @@ namespace Clipper
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wide, string text);
 
-        TextBox search = new TextBox { Width = Theme.P(190), Margin = new Padding(0, Theme.P(3), Theme.P(6), 0), BackColor = Theme.Raised, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle };
+        TextBox search = new TextBox { Width = Theme.P(160), Margin = new Padding(0, Theme.P(3), Theme.P(6), 0), BackColor = Theme.Raised, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle };
         static string[] orders = { "Newest", "Oldest", "Name", "Largest" };
-        Pill order;
+        Pill order, starred;
+        Label summary = new Label { Size = new Size(Theme.P(140), Theme.P(30)), ForeColor = Theme.Muted, BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(Theme.P(4), 0, 0, 0) };
+        Stack<List<KeyValuePair<string, string>>> removed = new Stack<List<KeyValuePair<string, string>>>();
+        Rectangle before;
+        bool wide, maximized, onlyStars;
         int sort;
 
         Settings settings;
@@ -999,10 +1112,30 @@ namespace Clipper
             MinimumSize = new Size(Theme.P(900), Theme.P(560));
             StartPosition = FormStartPosition.CenterScreen;
             Theme.Dark(this);
+            int[] box = settings.Window.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(part =>
+            {
+                int value;
+                return int.TryParse(part, out value) ? value : int.MinValue;
+            }).ToArray();
+            if (box.Length == 5 && !box.Contains(int.MinValue))
+            {
+                Rectangle area = new Rectangle(box[0], box[1], Math.Max(MinimumSize.Width, box[2]), Math.Max(MinimumSize.Height, box[3]));
+                if (Screen.AllScreens.Any(screen => screen.WorkingArea.IntersectsWith(area)))
+                {
+                    StartPosition = FormStartPosition.Manual;
+                    Bounds = area;
+                    if (box[4] == 1)
+                        WindowState = FormWindowState.Maximized;
+                }
+            }
+            AllowDrop = true;
+            DragEnter += (s, e) => e.Effect = !gallery.Dragging && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+            DragDrop += (s, e) => Import((string[])e.Data.GetData(DataFormats.FileDrop));
 
             nav.Dock = DockStyle.Top;
             nav.Height = Theme.P(42);
             nav.Picked = Open;
+            nav.Helped = () => Cheatsheet.Show(this);
             host.Dock = DockStyle.Fill;
             host.Resize += (s, e) => Place();
             Controls.Add(host);
@@ -1020,8 +1153,43 @@ namespace Clipper
             }
             Themes.Use(settings.Skin, this);
             looks.Sync();
-            VisibleChanged += (s, e) => card.Pulsing = Visible && page == 0;
+            VisibleChanged += (s, e) => Pulse();
             Open(0);
+        }
+
+        void Pulse()
+        {
+            card.Pulsing = Visible && page == 0 && WindowState != FormWindowState.Minimized;
+        }
+
+        void Widen(bool on)
+        {
+            if (on == wide)
+                return;
+            wide = on;
+            try
+            {
+                if (on)
+                {
+                    maximized = WindowState == FormWindowState.Maximized;
+                    if (maximized)
+                        WindowState = FormWindowState.Normal;
+                    before = Bounds;
+                    nav.Visible = false;
+                    SetWindowLong(Handle, -16, GetWindowLong(Handle, -16) & ~0x00C40000);
+                    Rectangle screen = Screen.FromControl(this).Bounds;
+                    SetWindowPos(Handle, IntPtr.Zero, screen.X, screen.Y, screen.Width, screen.Height, 0x24);
+                }
+                else
+                {
+                    SetWindowLong(Handle, -16, GetWindowLong(Handle, -16) | 0x00C40000);
+                    SetWindowPos(Handle, IntPtr.Zero, before.X, before.Y, before.Width, before.Height, 0x24);
+                    nav.Visible = true;
+                    if (maximized)
+                        WindowState = FormWindowState.Maximized;
+                }
+            }
+            catch (Exception error) { global::Clipper.Log.Add("Full screen failed: " + error.Message); }
         }
 
         void Place()
@@ -1035,6 +1203,7 @@ namespace Clipper
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
+            Pulse();
             Invalidate(true);
         }
 
@@ -1051,7 +1220,7 @@ namespace Clipper
                 nav.Select(index);
                 if (index == 2)
                     statistics.Reload();
-                card.Pulsing = Visible && index == 0;
+                Pulse();
             }
             if (index == 0 && IsHandleCreated)
                 LoadClips();
@@ -1094,12 +1263,16 @@ namespace Clipper
                 if (index >= 0 && index + way >= 0 && index + way < gallery.Items.Count)
                     player.Play(gallery.Items[index + way].Path);
             };
+            player.Expanded = Widen;
+            player.Level = settings.PlayVolume;
+            player.Ends(settings.PlayEnd);
             player.Deleted = () =>
             {
-                int index = Index();
-                if (!Recycle(player.Current, player.Shutdown))
-                    return;
-                if (index >= 0 && gallery.Items.Count > 0)
+                int index = Math.Max(0, Index());
+                string gone = player.Current;
+                if (!Remove(new List<string> { gone }, player.Shutdown))
+                    player.Play(gone);
+                else if (gallery.Items.Count > 0)
                     player.Play(gallery.Items[Math.Min(index, gallery.Items.Count - 1)].Path);
                 else
                     player.Close();
@@ -1111,22 +1284,45 @@ namespace Clipper
             player.Uploaded = path => Cloud.Upload(this, settings, path);
             player.Closed = () =>
             {
+                Keep();
                 Show(panel, false);
                 LoadClips();
                 gallery.Pick(player.Current);
                 gallery.Focus();
             };
             gallery.Renamed = () => Selected(Rename);
-            gallery.Deleted = () => Selected(path =>
+            gallery.Deleted = () =>
             {
-                int index = gallery.Items.IndexOf(gallery.Selected);
-                if (Recycle(path, delegate { }) && gallery.Items.Count > 0)
+                List<ClipItem> chosen = gallery.Chosen();
+                if (chosen.Count == 0)
+                    return;
+                int index = chosen.Min(item => gallery.Items.IndexOf(item));
+                if (Remove(chosen.Select(item => item.Path).ToList(), delegate { }) && gallery.Items.Count > 0)
                     gallery.Pick(gallery.Items[Math.Min(index, gallery.Items.Count - 1)].Path);
-            });
+            };
+            gallery.Starred = () =>
+            {
+                List<ClipItem> chosen = gallery.Chosen();
+                bool on = chosen.Any(item => !item.Star);
+                foreach (ClipItem item in chosen)
+                {
+                    Stars.Set(item.Path, on);
+                    item.Star = on;
+                }
+                gallery.Invalidate();
+                if (onlyStars && !on)
+                    LoadClips();
+            };
             gallery.Located = () => Selected(path => Process.Start("explorer.exe", "/select,\"" + path + "\""));
             card.Dock = DockStyle.Top;
             card.Height = Theme.P(48);
-            toggle = new Pill("Pause", 110, () => Toggle());
+            toggle = new Pill("Pause", 90, () => Toggle());
+            starred = new Pill("All clips", 90, () =>
+            {
+                onlyStars = !onlyStars;
+                starred.Text = onlyStars ? "\u2605 Starred" : "All clips";
+                LoadClips();
+            });
             search.HandleCreated += (s, e) => SendMessage(search.Handle, 0x1501, (IntPtr)1, "Search clips  (Ctrl+F)");
             search.TextChanged += (s, e) => LoadClips();
             search.KeyDown += (s, e) =>
@@ -1142,7 +1338,7 @@ namespace Clipper
                     return;
                 e.SuppressKeyPress = true;
             };
-            order = new Pill(orders[sort], 100, () =>
+            order = new Pill(orders[sort], 90, () =>
             {
                 sort = (sort + 1) % orders.Length;
                 order.Text = orders[sort];
@@ -1150,19 +1346,23 @@ namespace Clipper
             });
             ToolTip tips = new ToolTip();
             tips.SetToolTip(order, "Change sort order");
+            tips.SetToolTip(starred, "Show only your starred clips");
+            tips.SetToolTip(summary, "What is in your clips folder");
             tips.SetToolTip(gallery, "Click to watch, drag into Discord to share, right-click for more");
             panel.Controls.Add(gallery);
             panel.Controls.Add(Row(
-                new Pill("Save clip", 120, () => Save()) { Primary = true },
+                new Pill("Save clip", 100, () => Save()) { Primary = true },
                 toggle,
-                new Pill("Open folder", 130, () =>
+                new Pill("Folder", 80, () =>
                 {
                     Directory.CreateDirectory(settings.Folder);
                     Process.Start(settings.Folder);
                 }),
-                new Pill("Refresh", 100, LoadClips),
+                new Pill("Refresh", 80, LoadClips),
                 search,
-                order));
+                order,
+                starred,
+                summary));
             panel.Controls.Add(card);
             panel.Controls.Add(player);
             return panel;
@@ -1190,6 +1390,11 @@ namespace Clipper
 
         void Present(string source, string output)
         {
+            if (!output.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
+            {
+                Toast.Pop("GIF saved. Click to find it.", () => Process.Start("explorer.exe", "/select,\"" + output + "\""), 5000);
+                return;
+            }
             if (Visible && player.Visible && player.Current == source)
             {
                 LoadClips();
@@ -1233,7 +1438,11 @@ namespace Clipper
 
         protected override bool ProcessCmdKey(ref Message message, Keys data)
         {
-            if (page == 0 && !player.Visible && data == (Keys.Control | Keys.F))
+            if (data == Keys.F1)
+                Cheatsheet.Show(this);
+            else if (page == 0 && data == (Keys.Control | Keys.Z) && !(ActiveControl is TextBox))
+                Restore();
+            else if (page == 0 && !player.Visible && data == (Keys.Control | Keys.F))
                 search.Focus();
             else if (page == 0 && !player.Visible && data == Keys.F5)
                 LoadClips();
@@ -1261,20 +1470,93 @@ namespace Clipper
                 if (name.Text.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
                     throw new Exception("That name has characters Windows does not allow.");
                 File.Move(path, Path.Combine(Path.GetDirectoryName(path), name.Text.Trim() + ".mp4"));
+                Stars.Move(path, Path.Combine(Path.GetDirectoryName(path), name.Text.Trim() + ".mp4"));
                 LoadClips();
                 gallery.Pick(Path.Combine(Path.GetDirectoryName(path), name.Text.Trim() + ".mp4"));
             }
         }
 
-        bool Recycle(string path, Action release)
+        bool Remove(List<string> paths, Action release)
         {
-            if (MessageBox.Show("Move " + Path.GetFileName(path) + " to the Recycle Bin?", "Clipper", MessageBoxButtons.YesNo) != DialogResult.Yes)
-                return false;
             release();
-            FileOperation operation = new FileOperation { Window = Handle, Function = 3, From = path + "\0\0", Flags = 0x50 };
-            SHFileOperation(ref operation);
+            List<KeyValuePair<string, string>> moved = new List<KeyValuePair<string, string>>();
+            foreach (string path in paths)
+            {
+                string target = Trash.Take(path, Path.Combine(settings.Folder, ".trash"));
+                if (target != null)
+                    moved.Add(new KeyValuePair<string, string>(path, target));
+            }
+            if (moved.Count == 0)
+            {
+                Toast.Pop("Could not delete that. Another program may be using it.");
+                return false;
+            }
+            removed.Push(moved);
             LoadClips();
-            return !File.Exists(path);
+            Toast.Pop(moved.Count == 1 ? "Deleted " + Path.GetFileNameWithoutExtension(moved[0].Key) + ". Click to undo." : "Deleted " + moved.Count + " clips. Click to undo.", Restore, 6000);
+            return true;
+        }
+
+        void Restore()
+        {
+            if (removed.Count == 0)
+            {
+                Toast.Pop("Nothing to undo.");
+                return;
+            }
+            string first = null;
+            foreach (KeyValuePair<string, string> pair in removed.Pop())
+            {
+                if (!File.Exists(pair.Value))
+                    continue;
+                string target = pair.Key;
+                for (int number = 1; File.Exists(target); number++)
+                    target = Path.Combine(Path.GetDirectoryName(pair.Key), Path.GetFileNameWithoutExtension(pair.Key) + " restored" + (number > 1 ? " " + number : "") + Path.GetExtension(pair.Key));
+                File.Move(pair.Value, target);
+                first = first ?? target;
+            }
+            LoadClips();
+            gallery.Pick(first);
+            Toast.Pop("Restored.");
+        }
+
+        void Import(string[] files)
+        {
+            string folder = Path.GetFullPath(settings.Folder).TrimEnd('\\');
+            string[] videos = files.Where(file => file.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) && !string.Equals(Path.GetDirectoryName(Path.GetFullPath(file)), folder, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (videos.Length == 0)
+            {
+                Toast.Pop("Only .mp4 files can be added here.");
+                return;
+            }
+            ThreadPool.QueueUserWorkItem(state =>
+            {
+                string message = "Added " + videos.Length + (videos.Length == 1 ? " clip." : " clips.");
+                try
+                {
+                    Directory.CreateDirectory(folder);
+                    foreach (string file in videos)
+                    {
+                        string target = Path.Combine(folder, Path.GetFileName(file));
+                        for (int number = 2; File.Exists(target); number++)
+                            target = Path.Combine(folder, Path.GetFileNameWithoutExtension(file) + " " + number + ".mp4");
+                        File.Copy(file, target);
+                    }
+                }
+                catch (Exception error) { message = "Could not add that: " + error.Message; }
+                BeginInvoke((Action)(() =>
+                {
+                    LoadClips();
+                    Toast.Pop(message);
+                }));
+            });
+        }
+
+        void Keep()
+        {
+            settings.PlayVolume = player.Level;
+            settings.PlayEnd = player.Ending;
+            settings.Save();
         }
 
         public void LoadClips()
@@ -1282,12 +1564,15 @@ namespace Clipper
             int current = ++generation;
             string kept = gallery.Selected == null ? null : gallery.Selected.Path;
             gallery.Reset();
-            gallery.Empty = search.Text.Trim().Length > 0 ? "No clips match your search." : "No clips yet. Press your hotkey to save one.";
+            gallery.Empty = search.Text.Trim().Length > 0 ? "No clips match your search." : onlyStars ? "No starred clips yet. Press Ctrl + D on a clip." : "No clips yet. Press your hotkey to save one.";
+            summary.Text = "";
             if (!Directory.Exists(settings.Folder))
                 return;
-            IEnumerable<FileInfo> files = new DirectoryInfo(settings.Folder).GetFiles("*.mp4").Where(file => Path.GetFileNameWithoutExtension(file.Name).IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0);
+            FileInfo[] files = new DirectoryInfo(settings.Folder).GetFiles("*.mp4").Where(file => (!onlyStars || Stars.Has(file.Name)) && Path.GetFileNameWithoutExtension(file.Name).IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0).ToArray();
+            long bytes = files.Sum(file => file.Length);
+            summary.Text = files.Length + (files.Length == 1 ? " clip, " : " clips, ") + (bytes >= 1073741824 ? (bytes / 1073741824.0).ToString("0.0") + " GB" : (bytes / 1048576).ToString("0") + " MB");
             foreach (FileInfo file in sort == 1 ? files.OrderBy(file => file.LastWriteTime) : sort == 2 ? files.OrderBy(file => file.Name, StringComparer.CurrentCultureIgnoreCase) : sort == 3 ? files.OrderByDescending(file => file.Length) : files.OrderByDescending(file => file.LastWriteTime))
-                gallery.Items.Add(new ClipItem { Path = file.FullName, Name = Path.GetFileNameWithoutExtension(file.Name), Info = file.LastWriteTime.ToString("d MMM, h:mm tt") + "  |  " + (file.Length / 1048576.0).ToString("0.0") + " MB", Hover = new Anim(gallery.Invalidate) });
+                gallery.Items.Add(new ClipItem { Star = Stars.Has(file.Name), Path = file.FullName, Name = Path.GetFileNameWithoutExtension(file.Name), Info = file.LastWriteTime.ToString("d MMM, h:mm tt") + "  |  " + (file.Length / 1048576.0).ToString("0.0") + " MB", Hover = new Anim(gallery.Invalidate) });
             gallery.Pick(kept);
             if (player.Visible)
                 Number();
@@ -1603,6 +1888,11 @@ namespace Clipper
             if (e.CloseReason == CloseReason.UserClosing)
             {
                 e.Cancel = true;
+                Keep();
+                player.Expand(false);
+                Rectangle area = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+                settings.Window = area.X + "," + area.Y + "," + area.Width + "," + area.Height + "," + (WindowState == FormWindowState.Maximized ? 1 : 0);
+                settings.Save();
                 Hide();
                 StopWatching();
                 generation++;
