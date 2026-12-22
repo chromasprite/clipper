@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -52,6 +55,116 @@ namespace Clipper
                 return;
             Set(from, false);
             Set(to, true);
+        }
+    }
+
+    static class Origin
+    {
+        public const string Marker = "Clipper game: ";
+        static Dictionary<string, string> paths, found = new Dictionary<string, string>();
+        static Dictionary<string, Image> icons = new Dictionary<string, Image>();
+        static Encoding bytes = Encoding.GetEncoding(28591);
+
+        static string FilePath { get { return Path.Combine(Settings.Root, "games.txt"); } }
+
+        static Dictionary<string, string> Paths()
+        {
+            if (paths == null)
+            {
+                paths = new Dictionary<string, string>();
+                try
+                {
+                    foreach (string line in File.ReadAllLines(FilePath))
+                        if (line.IndexOf('|') > 0)
+                            paths[line.Substring(0, line.IndexOf('|'))] = line.Substring(line.IndexOf('|') + 1);
+                }
+                catch (IOException) { }
+            }
+            return paths;
+        }
+
+        public static string Label(string process)
+        {
+            if (string.IsNullOrEmpty(process))
+                return "";
+            string name = process;
+            try
+            {
+                Process game = Process.GetProcessesByName(process).FirstOrDefault();
+                if (game == null)
+                    return Regex.Replace(name, "[\\\"\\x00-\\x1f]", "");
+                string path = game.MainModule.FileName, product = FileVersionInfo.GetVersionInfo(path).ProductName ?? "";
+                if (Regex.IsMatch(process, "^javaw?$", RegexOptions.IgnoreCase))
+                    name = Regex.Match(game.MainWindowTitle, "Minecraft|Lunar|Badlion|Feather", RegexOptions.IgnoreCase).Value;
+                else if (product.Trim().Length > 1 && !Regex.IsMatch(product, "Microsoft|Windows|Java|Unity|Unreal", RegexOptions.IgnoreCase))
+                    name = product.Trim();
+                name = Regex.Replace(name, "[\\\"\\x00-\\x1f]", "").Trim();
+                if (name == "")
+                    name = process;
+                lock (icons)
+                {
+                    if (!Paths().ContainsKey(name) || Paths()[name] != path)
+                    {
+                        Paths()[name] = path;
+                        icons.Remove(name);
+                        Directory.CreateDirectory(Settings.Root);
+                        File.WriteAllLines(FilePath, Paths().Select(pair => pair.Key + "|" + pair.Value).ToArray());
+                    }
+                }
+            }
+            catch (Exception) { }
+            return name;
+        }
+
+        static string Chunk(FileStream stream, long from, int length)
+        {
+            byte[] data = new byte[length];
+            stream.Position = from;
+            int count = stream.Read(data, 0, length);
+            string text = bytes.GetString(data, 0, count);
+            int at = text.IndexOf(Marker, StringComparison.Ordinal);
+            if (at < 0)
+                return null;
+            int end = at + Marker.Length;
+            while (end < text.Length && text[end] >= ' ')
+                end++;
+            return Encoding.UTF8.GetString(bytes.GetBytes(text.Substring(at + Marker.Length, end - at - Marker.Length))).Trim();
+        }
+
+        public static string Read(string clip)
+        {
+            lock (found)
+            {
+                string game;
+                if (found.TryGetValue(clip, out game))
+                    return game;
+                try
+                {
+                    using (var stream = new FileStream(clip, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                        game = Chunk(stream, Math.Max(0, stream.Length - 1048576), (int)Math.Min(stream.Length, 1048576)) ?? Chunk(stream, 0, (int)Math.Min(stream.Length, 1048576)) ?? "";
+                }
+                catch (IOException) { game = ""; }
+                return found[clip] = game;
+            }
+        }
+
+        public static Image Badge(string game)
+        {
+            lock (icons)
+            {
+                Image icon;
+                if (icons.TryGetValue(game, out icon))
+                    return icon;
+                string path;
+                if (Paths().TryGetValue(game, out path) && File.Exists(path))
+                    try
+                    {
+                        using (Icon source = Icon.ExtractAssociatedIcon(path))
+                            icon = new Bitmap(source.ToBitmap());
+                    }
+                    catch (Exception) { }
+                return icons[game] = icon;
+            }
         }
     }
 

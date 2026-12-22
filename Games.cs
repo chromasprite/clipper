@@ -70,7 +70,27 @@ namespace Clipper
             return (GetWindowLong(window, -16) & 0xC00000) != 0xC00000 && GetWindowRect(window, out box) && box.Left <= screen.Left && box.Top <= screen.Top && box.Right >= screen.Right && box.Bottom >= screen.Bottom;
         }
 
+        static int stamp;
+
+        public static string Last = "";
+
+        public static string Recent(int seconds)
+        {
+            return Environment.TickCount - stamp < seconds * 1000 ? Last : "";
+        }
+
         public static string Detect(string roster)
+        {
+            string name = Find(roster);
+            if (name != "")
+            {
+                Last = name;
+                stamp = Environment.TickCount;
+            }
+            return name;
+        }
+
+        static string Find(string roster)
         {
             try
             {

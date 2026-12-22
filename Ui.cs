@@ -509,7 +509,8 @@ namespace Clipper
 
     class ClipItem
     {
-        public string Path, Name, Info;
+        public string Path, Name, Info, Game = "";
+        public Image Badge;
         public bool Star;
         public Image Thumb;
         public Bitmap Ready;
@@ -822,7 +823,11 @@ namespace Clipper
                     Theme.Write(e.Graphics, "\u2713", 9, Color.White, new RectangleF(picture.Right - Theme.P(30), picture.Bottom - Theme.P(30), Theme.P(22), Theme.P(22)), StringAlignment.Center, FontStyle.Bold);
                 }
                 Theme.Write(e.Graphics, item.Name, 9.5f, Theme.Text, new RectangleF(card.X + Theme.P(8), picture.Bottom + Theme.P(3), card.Width - Theme.P(16), Theme.P(22)));
-                Theme.Write(e.Graphics, item.Info, 8.5f, Theme.Muted, new RectangleF(card.X + Theme.P(8), picture.Bottom + Theme.P(22), card.Width - Theme.P(16), Theme.P(20)));
+                Theme.Write(e.Graphics, item.Info, 8.5f, Theme.Muted, new RectangleF(card.X + Theme.P(8), picture.Bottom + Theme.P(22), card.Width - Theme.P(16) - (item.Badge != null ? Theme.P(24) : item.Game != "" ? Theme.P(72) : 0), Theme.P(20)));
+                if (item.Badge != null)
+                    e.Graphics.DrawImage(item.Badge, new RectangleF(card.Right - Theme.P(28), picture.Bottom + Theme.P(23), Theme.P(18), Theme.P(18)));
+                else if (item.Game != "")
+                    Theme.Write(e.Graphics, item.Game, 8.5f, Theme.Muted, new RectangleF(card.Right - Theme.P(80), picture.Bottom + Theme.P(22), Theme.P(72), Theme.P(20)));
                 if (item == Selected || Marked.Contains(item))
                     using (var path = Theme.Round(card, Theme.P(14)))
                     using (var pen = new Pen(Theme.Accent, Theme.P(2)))
@@ -1587,6 +1592,8 @@ namespace Clipper
                         return;
                     try
                     {
+                        item.Game = Origin.Read(item.Path);
+                        item.Badge = item.Game == "" ? null : Origin.Badge(item.Game);
                         string thumb = Path.Combine(cache, item.Name + "-" + File.GetLastWriteTime(item.Path).Ticks + "-large.jpg");
                         Image known;
                         lock (thumbs)

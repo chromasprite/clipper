@@ -378,6 +378,8 @@ namespace Clipper
                 appTime = own;
                 cpu.Restart();
             }
+            if (settings.App.Length == 0 && ticks++ % 2 == 0)
+                Games.Detect(settings.Roster);
             if (settings.App == "auto" && ticks++ % 2 == 0)
             {
                 string game = Games.Detect(settings.Roster);
@@ -451,7 +453,7 @@ namespace Clipper
                 return stream.Length;
         }
 
-        public string Save()
+        public string Save(string game)
         {
             List<string> segments = Segments().ToList();
             if (segments.Count > 0 && Bytes(segments.Last()) < 2000)
@@ -464,7 +466,7 @@ namespace Clipper
                         part.CopyTo(joined);
             Directory.CreateDirectory(settings.Folder);
             string output = Path.Combine(settings.Folder, "Clip " + DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff") + ".mp4");
-            Run("-i joined.ts -c copy \"" + output + "\"", buffer);
+            Run("-i joined.ts -c copy " + (game == "" ? "" : "-metadata comment=\"" + Origin.Marker + game + "\" ") + "\"" + output + "\"", buffer);
             Delete(Path.Combine(buffer, "joined.ts"));
             return output;
         }
@@ -682,7 +684,7 @@ namespace Clipper
                 string message, saved = null;
                 try
                 {
-                    saved = recorder.Save();
+                    saved = recorder.Save(Origin.Label(settings.App == "auto" ? settings.Game : settings.App.Length > 0 ? settings.Only : Games.Recent(settings.Seconds)));
                     Log.Add("Saved " + Path.GetFileName(saved));
                     message = null;
                     Stats.Record(length, game, settings.Count);
@@ -747,7 +749,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 34;
+        public const int Version = 35;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 
