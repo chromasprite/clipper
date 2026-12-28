@@ -154,15 +154,18 @@ namespace Clipper
         ICaptureClient capture;
         AutoResetEvent signal = new AutoResetEvent(false);
         List<short> pending = new List<short>();
-        float gain;
+        Func<int> volume;
+        Func<bool> leveled;
+        float envelope, boost = 1;
 
         [DllImport("mmdevapi.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
         static extern void ActivateAudioInterfaceAsync(string path, ref Guid id, ref Variant parameters, IActivateHandler handler, out IActivateOperation operation);
 
-        Source(IAudioClient client, int flags, int volume)
+        Source(IAudioClient client, int flags, Func<int> volume, Func<bool> leveled)
         {
             this.client = client;
-            gain = volume / 100f;
+            this.volume = volume;
+            this.leveled = leveled;
             WaveFormat format = new WaveFormat { Tag = 1, Channels = 2, Rate = 48000, BytesPerSecond = 192000, BlockAlign = 4, Bits = 16 };
             client.Initialize(0, unchecked((int)0x88000000) | flags, 10000000, 0, ref format, IntPtr.Zero);
             if ((flags & 0x40000) != 0)
@@ -174,15 +177,15 @@ namespace Clipper
             client.Start();
         }
 
-        public static Source Device(IDevice device, bool loopback, int volume)
+        public static Source Device(IDevice device, bool loopback, Func<int> volume, Func<bool> leveled)
         {
             Guid guid = typeof(IAudioClient).GUID;
             object client;
             device.Activate(ref guid, 23, IntPtr.Zero, out client);
-            return new Source((IAudioClient)client, loopback ? 0x20000 : 0, volume);
+            return new Source((IAudioClient)client, loopback ? 0x20000 : 0, volume, leveled);
         }
 
-        public static Source Process(int id, bool exclude, int volume)
+        public static Source Process(int id, bool exclude, Func<int> volume)
         {
             IntPtr data = Marshal.AllocHGlobal(12);
             try
@@ -199,7 +202,7 @@ namespace Clipper
                 object client;
                 operation.GetActivateResult(out result, out client);
                 Marshal.ThrowExceptionForHR(result);
-                return new Source((IAudioClient)client, 0x60000, volume);
+                return new Source((IAudioClient)client, 0x60000, volume, null);
             }
             finally
             {
@@ -243,6 +246,18 @@ namespace Clipper
             else if (pending.Count > 1 && pending.Count < 6720)
                 pending.InsertRange(0, pending.GetRange(0, 2));
             int count = Math.Min(mix.Length, pending.Count);
+            float gain = volume() / 100f;
+            if (leveled != null && leveled() && count > 0)
+            {
+                double sum = 0;
+                for (int i = 0; i < count; i++)
+                    sum += (double)pending[i] * pending[i];
+                float level = (float)Math.Sqrt(sum / count) / 32768f;
+                envelope += (level - envelope) * (level > envelope ? 0.3f : 0.02f);
+                if (envelope > 0.006f)
+                    boost += (Math.Max(1f, Math.Min(10f, 0.12f / envelope)) - boost) * (envelope * boost > 0.12f ? 0.2f : 0.005f);
+                gain *= boost;
+            }
             for (int i = 0; i < count; i++)
                 mix[i] += (int)(pending[i] * gain);
             pending.RemoveRange(0, count);
@@ -388,7 +403,7 @@ namespace Clipper
             if (settings.Audio && !Isolated)
             {
                 IDevice device = Find(settings.Output, 0);
-                wanted["device" + Id(device)] = () => Source.Device(device, true, settings.Volume);
+                wanted["device" + Id(device)] = () => Source.Device(device, true, () => settings.Volume, null);
             }
             else if (settings.Audio && settings.App.Length > 0 && settings.AppSound)
             {
@@ -397,7 +412,7 @@ namespace Clipper
                 foreach (int id in chosen.Where(id => !Ancestors(processes, id).Any(chosen.Contains)))
                 {
                     int target = id;
-                    wanted["app" + target] = () => Source.Process(target, false, settings.Volume);
+                    wanted["app" + target] = () => Source.Process(target, false, () => settings.Volume);
                 }
             }
             else if (settings.Audio)
@@ -407,21 +422,21 @@ namespace Clipper
                 List<int> blocked = processes.Values.Where(entry => muted.Contains(Path.GetFileNameWithoutExtension(entry.Name), StringComparer.OrdinalIgnoreCase)).Select(entry => entry.Id).ToList();
                 int self = Process.GetCurrentProcess().Id;
                 if (settings.Output.Length == 0 && blocked.Count == 0)
-                    wanted["all"] = () => Source.Process(self, true, settings.Volume);
+                    wanted["all"] = () => Source.Process(self, true, () => settings.Volume);
                 else
                 {
                     List<int> allowed = Sessions(settings.Output).Where(id => id != self && !blocked.Contains(id) && !Ancestors(processes, id).Any(blocked.Contains) && !blocked.Concat(new[] { self }).Any(other => Ancestors(processes, other).Contains(id))).ToList();
                     foreach (int id in allowed.Where(id => !Ancestors(processes, id).Any(allowed.Contains)))
                     {
                         int target = id;
-                        wanted["app" + target] = () => Source.Process(target, false, settings.Volume);
+                        wanted["app" + target] = () => Source.Process(target, false, () => settings.Volume);
                     }
                 }
             }
             if (settings.Mic)
             {
                 IDevice microphone = Find(settings.Microphone, 1);
-                wanted["mic" + Id(microphone)] = () => Source.Device(microphone, false, settings.MicVolume);
+                wanted["mic" + Id(microphone)] = () => Source.Device(microphone, false, () => settings.MicVolume, () => settings.MicAuto);
             }
             return wanted;
         }
@@ -450,7 +465,7 @@ namespace Clipper
             Thread.CurrentThread.Priority = ThreadPriority.Highest;
             try
             {
-                Source.Process(Process.GetCurrentProcess().Id, true, 100).Dispose();
+                Source.Process(Process.GetCurrentProcess().Id, true, () => 100).Dispose();
                 Isolated = true;
             }
             catch (Exception error)
@@ -464,6 +479,7 @@ namespace Clipper
             Stopwatch scan = new Stopwatch();
             long written = 0;
             int[] mix = new int[960];
+            float limit = 1;
             BlockingCollection<byte[]> queue = new BlockingCollection<byte[]>();
             try
             {
@@ -503,8 +519,11 @@ namespace Clipper
                         foreach (Source source in sources.Values)
                             source.Mix(mix);
                         byte[] bytes = new byte[1920];
+                        float previous = limit, peak = mix.Max(sample => Math.Abs(sample));
+                        limit = peak > 30000 ? Math.Min(limit, 30000f / peak) : limit + (1 - limit) * 0.01f;
                         for (int i = 0; i < mix.Length; i++)
                         {
+                            mix[i] = (int)(mix[i] * (previous + (limit - previous) * i / mix.Length));
                             mix[i] = Math.Max(short.MinValue, Math.Min(short.MaxValue, mix[i]));
                             bytes[i * 2] = (byte)mix[i];
                             bytes[i * 2 + 1] = (byte)(mix[i] >> 8);

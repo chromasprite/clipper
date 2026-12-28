@@ -28,6 +28,7 @@ namespace Clipper
         public bool Mic = false;
         public int Volume = 100;
         public int MicVolume = 100;
+        public bool MicAuto = true;
         public string Output = "";
         public string Microphone = "";
         public string Muted = "";
@@ -749,7 +750,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 35;
+        public const int Version = 36;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 
