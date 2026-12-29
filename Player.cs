@@ -382,7 +382,7 @@ namespace Clipper
         List<Label> readouts = new List<Label>();
         Segments rate = new Segments(new[] { "60 FPS", "120 FPS", "240 FPS" }, 1) { Margin = new Padding(0, Theme.P(2), Theme.P(6), 0) };
         Segments pace = new Segments(new[] { "Normal", "0.5x", "0.25x" }, 0) { Margin = new Padding(0, Theme.P(2), Theme.P(6), 0) };
-        Segments method = new Segments(new[] { "Smooth motion", "Fast blend" }, 0) { Margin = new Padding(0, Theme.P(2), Theme.P(6), 0) };
+        Segments method = new Segments(new[] { "Smooth motion", "Fast blend", "GPU smooth" }, 0) { Margin = new Padding(0, Theme.P(2), Theme.P(6), 0) };
         Segments limit = new Segments(new[] { "10 MB", "25 MB", "50 MB" }, 0) { Margin = new Padding(0, Theme.P(2), Theme.P(6), 0) };
         Image strip;
         bool preview, muted, full, held, pressed;
@@ -418,13 +418,18 @@ namespace Clipper
             endBox = new Pill(endings[0], 150, () => Finish((Ending + 1) % endings.Length));
             smooth = new Pill("Frame interpolation", 150, () => Tool(smoothing.Visible ? null : smoothing));
             rate.Width = pace.Width = limit.Width = Theme.P(195);
-            method.Width = Theme.P(220);
+            method.Width = Theme.P(340);
             create = new Pill("Create", 90, () =>
             {
                 if (Edit.Busy)
                     Edit.Cancel();
                 else
-                    Edit.Smooth(this, path, 60 << rate.Index, 1.0 / (1 << pace.Index), method.Index == 1);
+                {
+                    if (method.Index == 2)
+                        Edit.Rife(this, path, 60 << rate.Index, 1.0 / (1 << pace.Index));
+                    else
+                        Edit.Smooth(this, path, 60 << rate.Index, 1.0 / (1 << pace.Index), method.Index == 1);
+                }
             }) { Primary = true };
             trimming = Panel(Readout(), new Pill("Start here", 90, () => Mark(true)), new Pill("End here", 90, () => Mark(false)), new Pill("Preview", 80, Preview), new Pill("Save trim", 100, () => Make(() => Edit.Trim(this, path, Start, Span))) { Primary = true }, new Pill("Cancel", 80, () => Tool(null)));
             exporting = Panel(Readout(), limit, new Pill("Make small copy", 140, () => Make(() => Edit.Fit(this, path, Start, Span, new[] { 10, 25, 50 }[limit.Index]))) { Primary = true }, new Pill("Make GIF", 100, () => Make(() => Edit.Gif(this, path, Start, Span))), new Pill("Close", 80, () => Tool(null)));
@@ -450,7 +455,7 @@ namespace Clipper
             tips.SetToolTip(endBox, "What happens when the clip finishes");
             tips.SetToolTip(volume, "Volume  (mouse wheel, Up and Down, M to mute)");
             tips.SetToolTip(title, "Click or press F2 to rename");
-            tips.SetToolTip(method, "Smooth motion looks best but takes a few minutes. Fast blend is quick and softer.");
+            tips.SetToolTip(method, "Smooth motion looks best but is slow and heavy on the CPU. Fast blend is quick and softer. GPU smooth uses your graphics card and downloads a small add-on the first time.");
             tips.SetToolTip(pace, "Slow motion");
             tips.SetToolTip(limit, "Biggest file size to aim for");
             Controls.Add(surface);

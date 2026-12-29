@@ -4,8 +4,12 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
+using System.Net;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -35,9 +39,9 @@ namespace Clipper
             return output;
         }
 
-        static void Run(string arguments, Action<int> frames)
+        static void Run(string arguments, Action<int> frames, string program = null)
         {
-            using (Process task = new Process { StartInfo = new ProcessStartInfo(Recorder.Ffmpeg, "-hide_banner -loglevel error -nostats -progress pipe:1 " + arguments) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true } })
+            using (Process task = new Process { StartInfo = new ProcessStartInfo(program ?? Recorder.Ffmpeg, (program == null ? "-hide_banner -loglevel error -nostats -progress pipe:1 " : "") + arguments) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true } })
             {
                 StringBuilder errors = new StringBuilder();
                 task.ErrorDataReceived += (s, e) => errors.AppendLine(e.Data);
@@ -207,6 +211,94 @@ namespace Clipper
                         ready(new Bitmap(source), count);
                 }
                 catch (Exception error) { Log.Add("Preview failed: " + error.Message); }
+            });
+        }
+
+        const string EngineHash = "5c46cf60620328055cbb76c947cd2243ff439867570f0128fe866b814a9d6532";
+
+        static string Engine { get { return Path.Combine(Settings.Root, "rife", "rife-ncnn-vulkan.exe"); } }
+
+        static void Install()
+        {
+            if (File.Exists(Engine))
+                return;
+            string zip = Path.Combine(Settings.Root, "rife.zip"), folder = Path.Combine(Settings.Root, "rife");
+            using (var client = new WebClient())
+                client.DownloadFile(Program.Source + "rife.zip", zip);
+            using (var stream = File.OpenRead(zip))
+            using (var sha = SHA256.Create())
+                if (BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant() != EngineHash)
+                {
+                    stream.Close();
+                    File.Delete(zip);
+                    throw new Exception("The GPU engine download was damaged. Try again.");
+                }
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, true);
+            ZipFile.ExtractToDirectory(zip, folder);
+            File.Delete(zip);
+        }
+
+        static double Rate(string path)
+        {
+            using (Process task = Process.Start(new ProcessStartInfo(Recorder.Ffmpeg, "-hide_banner -i \"" + path + "\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true }))
+            {
+                Match found = Regex.Match(task.StandardError.ReadToEnd(), @"Video:.*?(\d+(?:\.\d+)?) fps");
+                task.WaitForExit();
+                return found.Success ? double.Parse(found.Groups[1].Value, CultureInfo.InvariantCulture) : 60;
+            }
+        }
+
+        static string[] Frames(string folder)
+        {
+            return Directory.GetFiles(folder).OrderBy(file => file, StringComparer.Ordinal).ToArray();
+        }
+
+        public static void Rife(Control window, string path, int fps, double speed)
+        {
+            string output = Free(path, fps + "fps" + (speed < 1 ? " slow" : "") + " gpu");
+            Begin(window, path, output, () =>
+            {
+                Install();
+                double length = Share.Seconds(path), source = Rate(path);
+                int passes = Math.Max(1, (int)Math.Ceiling(Math.Log(fps / (source * speed), 2) - 0.01)), block = (int)Math.Round(4 * source), parts = (int)Math.Ceiling(length * source / block);
+                string folder = Path.Combine(Settings.Root, "edit"), pictures = Path.Combine(folder, "in"), doubled = Path.Combine(folder, "out");
+                if (Directory.Exists(folder))
+                    Directory.Delete(folder, true);
+                Directory.CreateDirectory(folder);
+                try
+                {
+                    for (int part = 0; part < parts; part++)
+                    {
+                        bool last = part == parts - 1;
+                        Directory.CreateDirectory(pictures);
+                        Directory.CreateDirectory(doubled);
+                        Run("-ss " + Number(part * block / source) + " -i \"" + path + "\" -an -vf fps=" + Number(source) + (last ? "" : " -frames:v " + (block + 1)) + " -q:v 2 \"" + Path.Combine(pictures, "%08d.jpg") + "\"", done => { });
+                        int real = Frames(pictures).Length - (last ? 0 : 1);
+                        if (real < 1)
+                            break;
+                        for (int pass = 0; pass < passes; pass++)
+                        {
+                            Run("-i \"" + pictures + "\" -o \"" + doubled + "\" -m \"" + Path.Combine(Settings.Root, "rife", "rife-v4.6") + "\" -f %08d.jpg", done => { }, Engine);
+                            foreach (string file in Frames(doubled).Skip(real * 2 + (last ? 0 : 1)))
+                                File.Delete(file);
+                            real *= 2;
+                            Directory.Delete(pictures, true);
+                            Directory.Move(doubled, pictures);
+                            Directory.CreateDirectory(doubled);
+                        }
+                        string[] made = Frames(pictures);
+                        foreach (string file in made.Skip(real))
+                            File.Delete(file);
+                        Run("-framerate " + Number(source * (1 << passes) * speed) + " -start_number " + int.Parse(Path.GetFileNameWithoutExtension(made[0])) + " -i \"" + Path.Combine(pictures, "%08d.jpg") + "\" -vf fps=" + fps + " -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p \"" + Path.Combine(folder, part + ".mp4") + "\"", done => { });
+                        Directory.Delete(pictures, true);
+                        Directory.Delete(doubled, true);
+                        Progress = (float)Math.Min(0.99, (part + 1) / (double)parts);
+                    }
+                    File.WriteAllLines(Path.Combine(folder, "parts.txt"), Enumerable.Range(0, parts).Select(part => "file '" + part + ".mp4'").ToArray());
+                    Run("-f concat -safe 0 -i \"" + Path.Combine(folder, "parts.txt") + "\" -i \"" + path + "\" -map 0:v -map 1:a? -c:v copy" + (speed == 1 ? " -c:a copy" : " -af " + (speed < 0.5 ? "atempo=0.5,atempo=0.5" : "atempo=0.5") + " -c:a aac -b:a 192k") + " -movflags +faststart \"" + output + "\"", done => { });
+                }
+                finally { Directory.Delete(folder, true); }
             });
         }
 
