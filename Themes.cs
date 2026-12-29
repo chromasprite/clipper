@@ -53,7 +53,8 @@ namespace Clipper
             new Skin("Sakura", 0x22141E, 0x34202E, 0x4A2E42, 0xE86A9A, 0xFFA4B4, 0xC8A4B8, "Petals"),
             new Skin("Terminal", 0x040A04, 0x0A140A, 0x142614, 0x24963C, 0x50BE50, 0x7CAA7C, "Scanlines"),
             new Skin("Ocean", 0x06122A, 0x0C1E40, 0x14305C, 0x2482E0, 0x30C8D2, 0x8CAACC, "Bubbles"),
-            new Skin("Soundwave", 0x100C14, 0x1C1622, 0x2C2436, 0x8E5CF6, 0x3CC8F0, 0xA49AB4, "Equalizer")
+            new Skin("Soundwave", 0x100C14, 0x1C1622, 0x2C2436, 0x8E5CF6, 0x3CC8F0, 0xA49AB4, "Equalizer"),
+            new Skin("Forsaken", 0x0E0808, 0x1A0E0E, 0x2E1818, 0xC0282A, 0xE8B83A, 0xA08C8C, "Scanlines")
         };
 
         public static Skin Current = All[0];
