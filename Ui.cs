@@ -1031,9 +1031,52 @@ namespace Clipper
     {
         static System.Media.SoundPlayer[] players = { Make(330), Make(880) };
 
+        static string Own { get { return Path.Combine(Settings.Root, "beep.wav"); } }
+        static System.Media.SoundPlayer custom = Open();
+
+        static System.Media.SoundPlayer Open()
+        {
+            try
+            {
+                if (!File.Exists(Own))
+                    return null;
+                System.Media.SoundPlayer player = new System.Media.SoundPlayer(new MemoryStream(File.ReadAllBytes(Own)));
+                player.Load();
+                return player;
+            }
+            catch (Exception) { return null; }
+        }
+
         public static void Play(bool success)
         {
-            players[success ? 1 : 0].Play();
+            (success && custom != null ? custom : players[success ? 1 : 0]).Play();
+        }
+
+        public static string Choose(string source)
+        {
+            Directory.CreateDirectory(Settings.Root);
+            string made = Own + ".new";
+            try
+            {
+                using (Process task = Process.Start(new ProcessStartInfo(Recorder.Ffmpeg, "-hide_banner -loglevel error -y -i \"" + source + "\" -vn -t 5 -ac 1 -ar 44100 -c:a pcm_s16le -f wav \"" + made + "\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true }))
+                {
+                    string errors = task.StandardError.ReadToEnd();
+                    if (!task.WaitForExit(20000) || task.ExitCode != 0 || !File.Exists(made))
+                        return errors.Trim() == "" ? "That file could not be used as a sound." : errors.Trim();
+                }
+                File.Copy(made, Own, true);
+                custom = Open();
+                Play(true);
+                return null;
+            }
+            catch (Exception error) { return error.Message; }
+            finally { File.Delete(made); }
+        }
+
+        public static void Reset()
+        {
+            custom = null;
+            File.Delete(Own);
         }
 
         static System.Media.SoundPlayer Make(int pitch)
@@ -1758,6 +1801,18 @@ namespace Clipper
             add("Monitor", screen);
             add("Clip hotkey", key);
             add("Save beep", sound);
+            add("Your own beep sound", new Pill("Choose file", 130, () =>
+            {
+                using (var dialog = new OpenFileDialog { Filter = "Sound files|*.wav;*.mp3;*.ogg;*.flac;*.m4a;*.aac;*.wma;*.opus;*.mp4;*.webm|All files|*.*" })
+                {
+                    if (dialog.ShowDialog() != DialogResult.OK)
+                        return;
+                    string problem = Chiptune.Choose(dialog.FileName);
+                    if (problem != null)
+                        MessageBox.Show(problem, "Clipper");
+                }
+            }) { BackColor = Theme.Surface });
+            add("Go back to the built-in beep", new Pill("Reset", 130, Chiptune.Reset) { BackColor = Theme.Surface });
             add("Count me in the global total", share);
             add("Start with Windows", startup);
             add("Save clips to", folder);
