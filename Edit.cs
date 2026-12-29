@@ -216,7 +216,7 @@ namespace Clipper
             Begin(window, path, output, () =>
             {
                 double length = Share.Seconds(path);
-                int size = (int)Math.Ceiling(length / (blend ? 1 : Math.Max(1, Environment.ProcessorCount / 2)));
+                int size = (int)Math.Ceiling(length / (blend ? 1 : Environment.ProcessorCount));
                 int[] frames = new int[(int)Math.Ceiling(length / size)];
                 string folder = Path.Combine(Settings.Root, "edit");
                 if (Directory.Exists(folder))
@@ -224,7 +224,7 @@ namespace Clipper
                 Directory.CreateDirectory(folder);
                 try
                 {
-                    Parallel.For(0, frames.Length, new ParallelOptions { MaxDegreeOfParallelism = frames.Length }, part => Run("-ss " + part * size + " -t " + Number(size + 0.5) + " -i \"" + path + "\" -an -vf \"setpts=PTS/" + Number(speed) + ",minterpolate=fps=" + fps + (blend ? ":mi_mode=blend" : ":mi_mode=mci:mc_mode=obmc:me_mode=bilat:vsbmc=0") + ",trim=duration=" + Number(size / speed) + "\" -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p \"" + Path.Combine(folder, part + ".mp4") + "\"", done =>
+                    Parallel.For(0, frames.Length, new ParallelOptions { MaxDegreeOfParallelism = frames.Length }, part => Run("-ss " + part * size + " -t " + Number(size + 0.2) + " -i \"" + path + "\" -an -vf \"setpts=PTS/" + Number(speed) + ",minterpolate=fps=" + fps + (blend ? ":mi_mode=blend" : ":mi_mode=mci:mc_mode=obmc:me_mode=bilat:vsbmc=0") + ",trim=duration=" + Number(size / speed) + "\" -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p \"" + Path.Combine(folder, part + ".mp4") + "\"", done =>
                     {
                         frames[part] = done;
                         Progress = (float)Math.Min(0.99, frames.Sum() / (length / speed * fps));
