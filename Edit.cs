@@ -216,7 +216,7 @@ namespace Clipper
             Begin(window, path, output, () =>
             {
                 double length = Share.Seconds(path);
-                int size = (int)Math.Ceiling(length / (blend ? 1 : Environment.ProcessorCount));
+                int size = (int)Math.Ceiling(length / (blend ? 1 : Math.Max(1, Math.Min(4, Environment.ProcessorCount / 4))));
                 int[] frames = new int[(int)Math.Ceiling(length / size)];
                 string folder = Path.Combine(Settings.Root, "edit");
                 if (Directory.Exists(folder))
