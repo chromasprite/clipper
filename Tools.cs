@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -55,6 +56,167 @@ namespace Clipper
                 return;
             Set(from, false);
             Set(to, true);
+        }
+    }
+
+    static class Json
+    {
+        public static string Write(object value)
+        {
+            var text = new StringBuilder();
+            Put(text, value);
+            return text.ToString();
+        }
+
+        static void Put(StringBuilder text, object value)
+        {
+            if (value == null)
+                text.Append("null");
+            else if (value is string)
+            {
+                text.Append('"');
+                foreach (char letter in (string)value)
+                    if (letter == '"' || letter == '\\')
+                        text.Append('\\').Append(letter);
+                    else if (letter < ' ')
+                        text.Append("\\u").Append(((int)letter).ToString("x4"));
+                    else
+                        text.Append(letter);
+                text.Append('"');
+            }
+            else if (value is int)
+                text.Append(((int)value).ToString(CultureInfo.InvariantCulture));
+            else if (value is Dictionary<string, object>)
+            {
+                text.Append('{');
+                bool first = true;
+                foreach (var pair in (Dictionary<string, object>)value)
+                {
+                    text.Append(first ? "" : ",");
+                    first = false;
+                    Put(text, pair.Key);
+                    text.Append(':');
+                    Put(text, pair.Value);
+                }
+                text.Append('}');
+            }
+            else
+            {
+                text.Append('[');
+                bool first = true;
+                foreach (object item in (System.Collections.IEnumerable)value)
+                {
+                    text.Append(first ? "" : ",");
+                    first = false;
+                    Put(text, item);
+                }
+                text.Append(']');
+            }
+        }
+
+        public static object Read(string text)
+        {
+            int at = 0;
+            object value = Take(text, ref at);
+            Skip(text, ref at);
+            if (at != text.Length)
+                throw new FormatException("Unexpected text at " + at);
+            return value;
+        }
+
+        static void Skip(string text, ref int at)
+        {
+            while (at < text.Length && char.IsWhiteSpace(text[at]))
+                at++;
+        }
+
+        static object Take(string text, ref int at)
+        {
+            Skip(text, ref at);
+            if (at >= text.Length)
+                throw new FormatException("Unexpected end");
+            char head = text[at];
+            if (head == '{')
+            {
+                var made = new Dictionary<string, object>();
+                at++;
+                Skip(text, ref at);
+                if (text[at] == '}')
+                {
+                    at++;
+                    return made;
+                }
+                while (true)
+                {
+                    Skip(text, ref at);
+                    string key = Take(text, ref at) as string;
+                    Skip(text, ref at);
+                    if (key == null || text[at++] != ':')
+                        throw new FormatException("Expected a name and a colon at " + at);
+                    made[key] = Take(text, ref at);
+                    Skip(text, ref at);
+                    char next = text[at++];
+                    if (next == '}')
+                        return made;
+                    if (next != ',')
+                        throw new FormatException("Expected a comma at " + at);
+                }
+            }
+            if (head == '[')
+            {
+                var made = new List<object>();
+                at++;
+                Skip(text, ref at);
+                if (text[at] == ']')
+                {
+                    at++;
+                    return made;
+                }
+                while (true)
+                {
+                    made.Add(Take(text, ref at));
+                    Skip(text, ref at);
+                    char next = text[at++];
+                    if (next == ']')
+                        return made;
+                    if (next != ',')
+                        throw new FormatException("Expected a comma at " + at);
+                }
+            }
+            if (head == '"')
+            {
+                var made = new StringBuilder();
+                for (at++; text[at] != '"'; at++)
+                {
+                    if (text[at] != '\\')
+                        made.Append(text[at]);
+                    else
+                    {
+                        char code = text[++at];
+                        if (code == 'u')
+                        {
+                            made.Append((char)Convert.ToInt32(text.Substring(at + 1, 4), 16));
+                            at += 4;
+                        }
+                        else
+                            made.Append(code == 'n' ? '\n' : code == 't' ? '\t' : code == 'r' ? '\r' : code == 'b' ? '\b' : code == 'f' ? '\f' : code);
+                    }
+                }
+                at++;
+                return made.ToString();
+            }
+            foreach (string word in new[] { "true", "false", "null" })
+                if (string.CompareOrdinal(text, at, word, 0, word.Length) == 0)
+                {
+                    at += word.Length;
+                    return word == "null" ? null : (object)(word == "true");
+                }
+            int start = at;
+            while (at < text.Length && "+-0123456789.eE".IndexOf(text[at]) >= 0)
+                at++;
+            if (at == start)
+                throw new FormatException("Unexpected character at " + at);
+            return double.Parse(text.Substring(start, at - start), CultureInfo.InvariantCulture);
         }
     }
 

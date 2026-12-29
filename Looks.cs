@@ -97,6 +97,7 @@ namespace Clipper
                     Directory.Delete(Themes.Tiles(Themes.Current.Name), true);
                 wear(Themes.Current.Name);
             }) { BackColor = Theme.Surface }, new Pill("Add several", 114, Scatter) { BackColor = Theme.Surface });
+            Row("Share theme", new Pill("Import", 110, Import) { BackColor = Theme.Surface }, new Pill("Export", 114, Export) { BackColor = Theme.Surface });
             Range("Image strength", 5, 100, 5, "%", () => Themes.Current.Strength, (skin, value) => skin.Strength = value);
             TextBox title = new TextBox { Width = Theme.P(110), BackColor = Theme.Raised, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle, MaxLength = 24 };
             Row("Name", new Pill("Save as new", 114, () =>
@@ -170,6 +171,35 @@ namespace Clipper
                     wear(Themes.Current.Name);
                 }
                 catch (Exception error) { MessageBox.Show("Could not use that image: " + error.Message, "Clipper"); }
+            }
+        }
+
+        void Export()
+        {
+            using (var dialog = new SaveFileDialog { Filter = "Clipper theme|*.json", FileName = Themes.Current.Name + ".clippertheme.json" })
+            {
+                if (dialog.ShowDialog() != DialogResult.OK)
+                    return;
+                try { File.WriteAllText(dialog.FileName, Themes.Export(Themes.Current)); }
+                catch (Exception error) { MessageBox.Show("Could not save that theme: " + error.Message, "Clipper"); }
+            }
+        }
+
+        void Import()
+        {
+            using (var dialog = new OpenFileDialog { Filter = "Clipper theme|*.json" })
+            {
+                if (dialog.ShowDialog() != DialogResult.OK)
+                    return;
+                try
+                {
+                    if (new FileInfo(dialog.FileName).Length > 40000000)
+                        throw new Exception("That file is too big to be a theme.");
+                    Skin imported = Themes.Import(File.ReadAllText(dialog.FileName));
+                    Build();
+                    wear(imported.Name);
+                }
+                catch (Exception error) { MessageBox.Show("Could not import that theme: " + error.Message, "Clipper"); }
             }
         }
 

@@ -81,14 +81,106 @@ namespace Clipper
             File.WriteAllLines(Saved, All.Where(skin => skin.Own).Select(skin => string.Join("|", new object[] { skin.Name, skin.Art, skin.Back.ToArgb(), skin.Surface.ToArgb(), skin.Raised.ToArgb(), skin.Accent.ToArgb(), skin.Warm.ToArgb(), skin.Muted.ToArgb(), skin.Text.ToArgb(), skin.Rounding, skin.Face, skin.Spacing, skin.Strength })).ToArray());
         }
 
-        public static void Add(string wanted)
+        static string Unique(string wanted)
         {
-            string name = string.Concat(wanted.Split(Path.GetInvalidFileNameChars())).Replace("|", "").Trim();
+            string name = string.Concat((wanted ?? "").Split(Path.GetInvalidFileNameChars())).Replace("|", "").Trim();
             if (name == "")
                 name = "My theme";
+            if (name.Length > 24)
+                name = name.Substring(0, 24).Trim();
             string free = name;
             for (int i = 2; All.Any(skin => string.Equals(skin.Name, free, StringComparison.OrdinalIgnoreCase)); i++)
                 free = name + " " + i;
+            return free;
+        }
+
+        static string Pack(string path, int largest)
+        {
+            using (var source = Image.FromFile(path))
+            {
+                float scale = Math.Min(1f, largest / (float)Math.Max(source.Width, source.Height));
+                using (var small = new Bitmap(source, Math.Max(1, (int)(source.Width * scale)), Math.Max(1, (int)(source.Height * scale))))
+                using (var stream = new MemoryStream())
+                {
+                    small.Save(stream, ImageFormat.Png);
+                    return Convert.ToBase64String(stream.ToArray());
+                }
+            }
+        }
+
+        static void Unpack(object packed, string path)
+        {
+            using (var stream = new MemoryStream(Convert.FromBase64String((string)packed)))
+            using (var source = Image.FromStream(stream))
+            using (var small = new Bitmap(source, Math.Max(1, (int)(source.Width * Math.Min(1f, 1600f / Math.Max(source.Width, source.Height)))), Math.Max(1, (int)(source.Height * Math.Min(1f, 1600f / Math.Max(source.Width, source.Height))))))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                small.Save(path, ImageFormat.Png);
+            }
+        }
+
+        static string Hex(Color color)
+        {
+            return "#" + (color.ToArgb() & 0xFFFFFF).ToString("X6");
+        }
+
+        static int Shade(object value)
+        {
+            return Convert.ToInt32(((string)value).TrimStart('#'), 16) & 0xFFFFFF;
+        }
+
+        static int Clamp(object value, int low, int high)
+        {
+            return Math.Max(low, Math.Min(high, Convert.ToInt32(value)));
+        }
+
+        public static string Export(Skin skin)
+        {
+            var theme = new Dictionary<string, object>
+            {
+                { "format", "clipper-theme" }, { "version", 1 }, { "name", skin.Name }, { "art", skin.Art }, { "back", Hex(skin.Back) }, { "surface", Hex(skin.Surface) }, { "raised", Hex(skin.Raised) },
+                { "accent", Hex(skin.Accent) }, { "accent2", Hex(skin.Warm) }, { "muted", Hex(skin.Muted) }, { "text", Hex(skin.Text) }, { "rounding", skin.Rounding }, { "font", skin.Face },
+                { "spacing", skin.Spacing }, { "strength", skin.Strength }
+            };
+            if (File.Exists(Picture(skin.Name)))
+                theme["picture"] = Pack(Picture(skin.Name), 1280);
+            if (Directory.Exists(Tiles(skin.Name)))
+                theme["tiles"] = Directory.GetFiles(Tiles(skin.Name)).Take(40).Select(file => Pack(file, 256)).ToArray();
+            return Json.Write(theme);
+        }
+
+        public static Skin Import(string json)
+        {
+            var theme = Json.Read(json) as Dictionary<string, object>;
+            if (theme == null || !theme.ContainsKey("format") || (string)theme["format"] != "clipper-theme")
+                throw new Exception("That is not a Clipper theme file.");
+            string name = Unique(theme.ContainsKey("name") ? theme["name"] as string : null), art = theme.ContainsKey("art") ? theme["art"] as string : "None";
+            var skin = new Skin(name, Shade(theme["back"]), Shade(theme["surface"]), Shade(theme["raised"]), Shade(theme["accent"]), Shade(theme["accent2"]), Shade(theme["muted"]), art != null && Arts.ContainsKey(art) ? art : "None")
+            {
+                Text = Color.FromArgb(255, Color.FromArgb(Shade(theme["text"]))),
+                Rounding = Clamp(theme["rounding"], 0, 20),
+                Spacing = Clamp(theme["spacing"], -5, 20),
+                Strength = Clamp(theme["strength"], 5, 100),
+                Face = theme.ContainsKey("font") && theme["font"] is string && ((string)theme["font"]).Length > 0 && ((string)theme["font"]).Length < 60 ? (string)theme["font"] : "Segoe UI",
+                Own = true
+            };
+            if (theme.ContainsKey("picture") && theme["picture"] is string)
+                Unpack(theme["picture"], Picture(name));
+            if (theme.ContainsKey("tiles") && theme["tiles"] is List<object>)
+            {
+                int number = 1;
+                foreach (object tile in ((List<object>)theme["tiles"]).Take(40))
+                    Unpack(tile, Path.Combine(Tiles(name), number++ + ".png"));
+            }
+            All.Add(skin);
+            Current = skin;
+            Store();
+            return skin;
+        }
+
+        public static void Add(string wanted)
+        {
+            string free = Unique(wanted);
             if (File.Exists(Picture(Current.Name)))
                 File.Copy(Picture(Current.Name), Picture(free), true);
             if (Directory.Exists(Tiles(Current.Name)))
