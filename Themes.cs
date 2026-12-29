@@ -60,6 +60,7 @@ namespace Clipper
         public static Skin Current = All[0];
         static Bitmap backdrop;
         static Image picture;
+        static List<Bitmap> tiles = new List<Bitmap>();
 
         static string Saved { get { return Path.Combine(Settings.Root, "themes", "custom.txt"); } }
 
@@ -90,6 +91,12 @@ namespace Clipper
                 free = name + " " + i;
             if (File.Exists(Picture(Current.Name)))
                 File.Copy(Picture(Current.Name), Picture(free), true);
+            if (Directory.Exists(Tiles(Current.Name)))
+            {
+                Directory.CreateDirectory(Tiles(free));
+                foreach (string file in Directory.GetFiles(Tiles(Current.Name)))
+                    File.Copy(file, Path.Combine(Tiles(free), Path.GetFileName(file)), true);
+            }
             Current = Current.Copy(free);
             All.Add(Current);
             Store();
@@ -100,6 +107,8 @@ namespace Clipper
             if (!Current.Own)
                 return;
             File.Delete(Picture(Current.Name));
+            if (Directory.Exists(Tiles(Current.Name)))
+                Directory.Delete(Tiles(Current.Name), true);
             All.Remove(Current);
             Store();
         }
@@ -107,6 +116,11 @@ namespace Clipper
         public static string Picture(string name)
         {
             return Path.Combine(Settings.Root, "themes", name + ".png");
+        }
+
+        public static string Tiles(string name)
+        {
+            return Path.Combine(Settings.Root, "themes", name + " tiles");
         }
 
         static Color Apart(Color color, params Color[] taken)
@@ -140,6 +154,20 @@ namespace Clipper
                         picture = new Bitmap(source);
             }
             catch (Exception error) { Log.Add("Could not load the theme image: " + error.Message); }
+            foreach (Bitmap tile in tiles)
+                tile.Dispose();
+            tiles.Clear();
+            if (Directory.Exists(Tiles(Current.Name)))
+                foreach (string file in Directory.GetFiles(Tiles(Current.Name)).Take(40))
+                    try
+                    {
+                        using (var source = Image.FromFile(file))
+                        {
+                            float scale = Math.Min(1f, 256f / Math.Max(source.Width, source.Height));
+                            tiles.Add(new Bitmap(source, Math.Max(1, (int)(source.Width * scale)), Math.Max(1, (int)(source.Height * scale))));
+                        }
+                    }
+                    catch (Exception error) { Log.Add("Could not load a tile: " + error.Message); }
             if (backdrop != null)
                 backdrop.Dispose();
             backdrop = null;
@@ -167,7 +195,7 @@ namespace Clipper
         public static void Backdrop(Graphics graphics, Control control)
         {
             MainForm form = control.FindForm() as MainForm;
-            if (form == null || !Arts.ContainsKey(Current.Art) && picture == null || form.ClientSize.Width < 1 || form.ClientSize.Height < 1)
+            if (form == null || !Arts.ContainsKey(Current.Art) && picture == null && tiles.Count == 0 || form.ClientSize.Width < 1 || form.ClientSize.Height < 1)
                 return;
             if (backdrop == null || backdrop.Size != form.ClientSize)
             {
@@ -187,8 +215,35 @@ namespace Clipper
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             if (Arts.ContainsKey(Current.Art))
                 Arts[Current.Art](graphics, area);
-            if (picture == null)
-                return;
+            if (picture != null)
+                Cover(graphics, area);
+            if (tiles.Count > 0)
+                Tile(graphics, area);
+        }
+
+        static void Tile(Graphics graphics, Rectangle area)
+        {
+            int cell = Theme.P(170);
+            graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            using (var faded = new ImageAttributes())
+            {
+                faded.SetColorMatrix(new ColorMatrix { Matrix33 = Current.Strength / 100f });
+                for (int row = -1; row * cell < area.Height + cell; row++)
+                    for (int column = -1; column * cell < area.Width + cell; column++)
+                    {
+                        Bitmap tile = tiles[Math.Abs(column * 7 + row * 13 + column * row) % tiles.Count];
+                        float scale = cell * 0.78f / Math.Max(tile.Width, tile.Height);
+                        GraphicsState state = graphics.Save();
+                        graphics.TranslateTransform(column * cell + (row % 2 == 0 ? 0 : cell / 2) + cell / 2, row * cell + cell / 2);
+                        graphics.RotateTransform((column + row) % 2 == 0 ? -8 : 8);
+                        graphics.DrawImage(tile, new Rectangle((int)(-tile.Width * scale / 2), (int)(-tile.Height * scale / 2), (int)(tile.Width * scale), (int)(tile.Height * scale)), 0, 0, tile.Width, tile.Height, GraphicsUnit.Pixel, faded);
+                        graphics.Restore(state);
+                    }
+            }
+        }
+
+        static void Cover(Graphics graphics, Rectangle area)
+        {
             float scale = Math.Max(area.Width / (float)picture.Width, area.Height / (float)picture.Height);
             using (var faded = new ImageAttributes())
             {

@@ -91,6 +91,12 @@ namespace Clipper
                 File.Delete(Themes.Picture(Themes.Current.Name));
                 wear(Themes.Current.Name);
             }) { BackColor = Theme.Surface }, new Pill("Choose", 114, Choose) { BackColor = Theme.Surface });
+            Row("Tiled images", new Pill("Clear", 110, () =>
+            {
+                if (Directory.Exists(Themes.Tiles(Themes.Current.Name)))
+                    Directory.Delete(Themes.Tiles(Themes.Current.Name), true);
+                wear(Themes.Current.Name);
+            }) { BackColor = Theme.Surface }, new Pill("Add several", 114, Scatter) { BackColor = Theme.Surface });
             Range("Image strength", 5, 100, 5, "%", () => Themes.Current.Strength, (skin, value) => skin.Strength = value);
             TextBox title = new TextBox { Width = Theme.P(110), BackColor = Theme.Raised, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle, MaxLength = 24 };
             Row("Name", new Pill("Save as new", 114, () =>
@@ -164,6 +170,25 @@ namespace Clipper
                     wear(Themes.Current.Name);
                 }
                 catch (Exception error) { MessageBox.Show("Could not use that image: " + error.Message, "Clipper"); }
+            }
+        }
+
+        void Scatter()
+        {
+            using (var dialog = new OpenFileDialog { Filter = "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif", Multiselect = true })
+            {
+                if (dialog.ShowDialog() != DialogResult.OK)
+                    return;
+                try
+                {
+                    string folder = Themes.Tiles(Themes.Current.Name);
+                    Directory.CreateDirectory(folder);
+                    foreach (string file in dialog.FileNames)
+                        using (var picked = Image.FromFile(file))
+                            picked.Save(Path.Combine(folder, Directory.GetFiles(folder).Length + 1 + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                    wear(Themes.Current.Name);
+                }
+                catch (Exception error) { MessageBox.Show("Could not use those images: " + error.Message, "Clipper"); }
             }
         }
 
