@@ -70,7 +70,7 @@ namespace Clipper
 
         static Dictionary<string, Font> fonts = new Dictionary<string, Font>();
 
-        static Font Type(float size, FontStyle style)
+        public static Font Type(float size, FontStyle style)
         {
             string key = Face + "|" + size + "|" + style;
             Font font;
@@ -399,7 +399,7 @@ namespace Clipper
 
     class Nav : Smooth
     {
-        string[] items = { "Library", "Settings", "Statistics" };
+        string[] items = { "Library", "Settings", "Statistics", "Patch notes" };
         Anim slide;
         int over = -1;
         int selected;
@@ -447,6 +447,8 @@ namespace Clipper
                 Picked(Hit(e.X));
             else if (e.X >= Width - Theme.P(112) && e.X < Width - Theme.P(78))
                 Helped();
+            else if (e.X >= Width - Theme.P(70))
+                Picked(3);
             base.OnMouseDown(e);
         }
 
@@ -1144,6 +1146,7 @@ namespace Clipper
         Pill toggle;
         Gallery gallery = new Gallery();
         StatsView statistics = new StatsView { Dock = DockStyle.Fill };
+        Patches patches = new Patches();
         Player player = new Player { Dock = DockStyle.Fill, Visible = false };
         int page;
         int generation;
@@ -1194,6 +1197,7 @@ namespace Clipper
             Panel stats = new Sheet();
             stats.Controls.Add(statistics);
             pages.Add(stats);
+            pages.Add(patches);
             foreach (Panel panel in pages)
             {
                 panel.Visible = false;
@@ -1202,7 +1206,7 @@ namespace Clipper
             Themes.Use(settings.Skin, this);
             looks.Sync();
             VisibleChanged += (s, e) => Pulse();
-            Open(0);
+            Open(settings.Notes < Program.Version ? 3 : 0);
         }
 
         void Pulse()
@@ -1268,6 +1272,12 @@ namespace Clipper
                 nav.Select(index);
                 if (index == 2)
                     statistics.Reload();
+                if (index == 3)
+                {
+                    patches.Reveal(settings.Notes < Program.Version);
+                    settings.Notes = Program.Version;
+                    settings.Save();
+                }
                 Pulse();
             }
             if (index == 0 && IsHandleCreated)

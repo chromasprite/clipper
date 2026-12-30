@@ -40,6 +40,7 @@ namespace Clipper
         public string Skin = "Graphite";
         public string Roster = "";
         public string Window = "";
+        public int Notes = 0;
         public int PlayVolume = 100;
         public int PlayEnd = 0;
         public Keys Hotkey = Keys.F4;
@@ -778,7 +779,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 44;
+        public const int Version = 45;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 
