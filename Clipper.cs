@@ -275,20 +275,21 @@ namespace Clipper
             string grab = "-filter_complex \"" + (app ? "gfxcapture=hwnd=" + handle.ToInt64() + ":max_framerate=" + settings.Fps + ":width=" + size.Width + ":height=" + size.Height + ":resize_mode=scale_aspect,fps=" + settings.Fps : "ddagrab=output_idx=" + settings.Screen + ":framerate=" + settings.Fps);
             string direct = audio + grab + (scale ? ",scale_d3d11=width=" + size.Width + ":height=" + size.Height + ":format=nv12" : "") + "[v]\" -map \"[v]\"" + map;
             string copied = audio + grab + ",hwdownload,format=bgra" + (scale ? ",scale=" + size.Width + ":" + size.Height : "");
+            string matrix = ",scale=out_color_matrix=bt709:out_range=tv,format=nv12";
             string output = "[v]\" -map \"[v]\"" + map;
             switch (mode)
             {
-                case 0: return audio + grab + ",vpp_amf=w=" + size.Width + ":h=" + size.Height + ":format=nv12" + output + amd;
+                case 0: return audio + grab + ",vpp_amf=w=" + size.Width + ":h=" + size.Height + ":format=nv12" + (Profiled() ? ":color_profile=bt709" : "") + output + amd;
                 case 1: return direct + amd;
                 case 2: return direct + nvidia;
-                case 3: return copied + output + amd;
-                case 4: return copied + ",format=nv12" + output + amd;
-                case 5: return copied + output + nvidia;
-                case 6: return copied + ",format=nv12" + output + " -c:v h264_qsv -preset veryfast";
+                case 3: return copied + matrix + output + amd;
+                case 4: return copied + matrix + output + amd;
+                case 5: return copied + matrix + output + nvidia;
+                case 6: return copied + matrix + output + " -c:v h264_qsv -preset veryfast";
             }
             if (app)
-                return copied + ",format=yuv420p" + output + " -c:v libx264 -preset ultrafast";
-            return audio + "-f gdigrab -framerate " + settings.Fps + " -offset_x " + screen.Bounds.X + " -offset_y " + screen.Bounds.Y + " -video_size " + screen.Bounds.Width + "x" + screen.Bounds.Height + " -i desktop -map " + (settings.HasSound ? "1:v" : "0:v") + map + (scale ? " -vf scale=" + size.Width + ":" + size.Height : "") + " -c:v libx264 -preset ultrafast -pix_fmt yuv420p";
+                return copied + ",scale=out_color_matrix=bt709:out_range=tv,format=yuv420p" + output + " -c:v libx264 -preset ultrafast";
+            return audio + "-f gdigrab -framerate " + settings.Fps + " -offset_x " + screen.Bounds.X + " -offset_y " + screen.Bounds.Y + " -video_size " + screen.Bounds.Width + "x" + screen.Bounds.Height + " -i desktop -map " + (settings.HasSound ? "1:v" : "0:v") + map + " -vf \"" + (scale ? "scale=" + size.Width + ":" + size.Height + "," : "") + "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p\" -c:v libx264 -preset ultrafast";
         }
 
         void Launch()
@@ -309,7 +310,7 @@ namespace Clipper
             process = new Process();
             process.StartInfo = new ProcessStartInfo(Ffmpeg)
             {
-                Arguments = "-hide_banner -loglevel warning -progress pipe:1 -stats_period 0.1 " + Video() + " -b:v " + settings.Bitrate + "M -g " + settings.Fps + " -bsf:v dump_extra" + (settings.HasSound ? " -c:a aac -b:a 192k" : "") + " -f segment -segment_time 1 -segment_format mpegts seg%08d.ts",
+                Arguments = "-hide_banner -loglevel warning -progress pipe:1 -stats_period 0.1 " + Video() + " -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -b:v " + settings.Bitrate + "M -g " + settings.Fps + " -bsf:v dump_extra" + (settings.HasSound ? " -c:a aac -b:a 192k" : "") + " -f segment -segment_time 1 -segment_format mpegts seg%08d.ts",
                 WorkingDirectory = buffer,
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -469,6 +470,19 @@ namespace Clipper
             string output = Path.Combine(settings.Folder, "Clip " + DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff") + ".mp4");
             Run("-i joined.ts -c copy " + (game == "" ? "" : "-metadata comment=\"" + Origin.Marker + game + "\" ") + "\"" + output + "\"", buffer);
             Delete(Path.Combine(buffer, "joined.ts"));
+            if (!described)
+            {
+                described = true;
+                try
+                {
+                    using (Process task = Process.Start(new ProcessStartInfo(Ffmpeg, "-hide_banner -i \"" + output + "\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true }))
+                    {
+                        global::Clipper.Log.Add("Clip format: " + System.Text.RegularExpressions.Regex.Match(task.StandardError.ReadToEnd(), @"Video: [^\r\n]*?(yuv|nv|rgb|bgr|gbr)[^\r\n]*").Value.Trim());
+                        task.WaitForExit();
+                    }
+                }
+                catch (Exception) { }
+            }
             return output;
         }
 
@@ -486,6 +500,20 @@ namespace Clipper
         IntPtr Window()
         {
             return settings.Only == "" ? IntPtr.Zero : Process.GetProcessesByName(settings.Only).Select(found => found.MainWindowHandle).FirstOrDefault(found => found != IntPtr.Zero && !IsIconic(found));
+        }
+
+        static bool described;
+        static bool? profiled;
+
+        static bool Profiled()
+        {
+            if (profiled == null)
+                using (Process task = Process.Start(new ProcessStartInfo(Ffmpeg, "-hide_banner -h filter=vpp_amf") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true }))
+                {
+                    profiled = task.StandardOutput.ReadToEnd().Contains("color_profile");
+                    task.WaitForExit();
+                }
+            return profiled.Value;
         }
 
         public static bool CanCaptureApps()
@@ -750,7 +778,7 @@ namespace Clipper
 
     static class Program
     {
-        public const int Version = 43;
+        public const int Version = 44;
         public const string Source = "https://raw.githubusercontent.com/chromasprite/clipper/main/";
         public static bool Restart;
 
