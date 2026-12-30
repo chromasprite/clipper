@@ -1750,6 +1750,7 @@ namespace Clipper
             var mic = new Toggle(settings.Mic);
             var micVolume = new Slider(settings.MicVolume, 0, 400, 5, "%");
             var micAuto = new Toggle(settings.MicAuto);
+            var micClean = new Slider(settings.MicClean, 0, 100, 5, "%");
             string output = settings.Output;
             string microphone = settings.Microphone;
             var muted = new HashSet<string>(settings.Muted.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries), StringComparer.OrdinalIgnoreCase);
@@ -1842,6 +1843,7 @@ namespace Clipper
                 add("Microphone", Devices(1, "Default", microphone, id => microphone = id));
                 add("Microphone volume", micVolume);
                 add("Auto mic level", micAuto);
+                add("Mic noise suppression", micClean);
                 add("Audio delay", delay);
                 List<string> apps = new List<string> { "Discord", "Spotify" };
                 try { apps.AddRange(Mixer.Apps()); }
@@ -1902,6 +1904,7 @@ namespace Clipper
                     settings.Mic = mic.Checked;
                     settings.MicVolume = micVolume.Value;
                     settings.MicAuto = micAuto.Checked;
+                    settings.MicClean = micClean.Value;
                     settings.Output = output;
                     settings.Microphone = microphone;
                     settings.Muted = string.Join("|", muted.ToArray());

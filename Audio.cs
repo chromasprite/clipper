@@ -156,16 +156,19 @@ namespace Clipper
         List<short> pending = new List<short>();
         Func<int> volume;
         Func<bool> leveled;
+        Func<int> cleaned;
+        Denoiser[] filters = { new Denoiser(), new Denoiser() };
         float envelope, boost = 1;
 
         [DllImport("mmdevapi.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
         static extern void ActivateAudioInterfaceAsync(string path, ref Guid id, ref Variant parameters, IActivateHandler handler, out IActivateOperation operation);
 
-        Source(IAudioClient client, int flags, Func<int> volume, Func<bool> leveled)
+        Source(IAudioClient client, int flags, Func<int> volume, Func<bool> leveled, Func<int> cleaned)
         {
             this.client = client;
             this.volume = volume;
             this.leveled = leveled;
+            this.cleaned = cleaned;
             WaveFormat format = new WaveFormat { Tag = 1, Channels = 2, Rate = 48000, BytesPerSecond = 192000, BlockAlign = 4, Bits = 16 };
             client.Initialize(0, unchecked((int)0x88000000) | flags, 10000000, 0, ref format, IntPtr.Zero);
             if ((flags & 0x40000) != 0)
@@ -177,12 +180,12 @@ namespace Clipper
             client.Start();
         }
 
-        public static Source Device(IDevice device, bool loopback, Func<int> volume, Func<bool> leveled)
+        public static Source Device(IDevice device, bool loopback, Func<int> volume, Func<bool> leveled, Func<int> cleaned = null)
         {
             Guid guid = typeof(IAudioClient).GUID;
             object client;
             device.Activate(ref guid, 23, IntPtr.Zero, out client);
-            return new Source((IAudioClient)client, loopback ? 0x20000 : 0, volume, leveled);
+            return new Source((IAudioClient)client, loopback ? 0x20000 : 0, volume, leveled, cleaned);
         }
 
         public static Source Process(int id, bool exclude, Func<int> volume)
@@ -202,7 +205,7 @@ namespace Clipper
                 object client;
                 operation.GetActivateResult(out result, out client);
                 Marshal.ThrowExceptionForHR(result);
-                return new Source((IAudioClient)client, 0x60000, volume, null);
+                return new Source((IAudioClient)client, 0x60000, volume, null, null);
             }
             finally
             {
@@ -225,6 +228,11 @@ namespace Clipper
                 if ((flags & 2) == 0)
                     Marshal.Copy(data, samples, 0, samples.Length);
                 capture.ReleaseBuffer(frames);
+                if (cleaned != null)
+                {
+                    filters[0].Process(samples, 0, cleaned());
+                    filters[1].Process(samples, 1, cleaned());
+                }
                 if ((flags & 1) != 0 && pending.Count > 0)
                     Log.Add("Sound: Windows dropped some audio.");
                 pending.AddRange(samples);
@@ -436,7 +444,7 @@ namespace Clipper
             if (settings.Mic)
             {
                 IDevice microphone = Find(settings.Microphone, 1);
-                wanted["mic" + Id(microphone)] = () => Source.Device(microphone, false, () => settings.MicVolume, () => settings.MicAuto);
+                wanted["mic" + Id(microphone)] = () => Source.Device(microphone, false, () => settings.MicVolume, () => settings.MicAuto, () => settings.MicClean);
             }
             return wanted;
         }

@@ -27,6 +27,7 @@ namespace Clipper
     {
         public static readonly Note[] All =
         {
+            new Note(46, "30/12/2026", "New microphone noise suppression slider in Settings, Audio. It removes steady background noise like fans and hiss from your mic. Set it to 0% to turn it off.", "It adds about 10 milliseconds of delay to the mic only, which you will not notice."),
             new Note(45, "30/12/2026", "Added this patch notes page. It lists every update, newest first, and opens by itself the first time you start a new version.", "Click the version number at the top right to open it any time."),
             new Note(44, "30/12/2026", "Fixed clips looking slightly darker or higher in contrast than your screen. Colours are now converted with the standard video settings and labelled so players show them correctly.", "The log now records the colour format of the first clip each session."),
             new Note(43, "29/12/2026", "You can replace the save beep with your own sound from Settings, Audio. Any common audio file works and the first 5 seconds are used.", "Reset goes back to the built-in beep."),
