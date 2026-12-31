@@ -12,6 +12,7 @@ namespace Clipper
         float[] real = new float[Size], imaginary = new float[Size], smooth = new float[Bins], noise = new float[Bins], gain = new float[Bins], raw = new float[Bins];
         int filled, head, count = Hop, frames, hold, echo;
         float gate = 1, before, spike;
+        Voice voice;
 
         static Denoiser()
         {
@@ -168,6 +169,7 @@ namespace Clipper
                     Reset();
                 return;
             }
+            Neural.Prepare();
             float strength = Math.Min(100, percent) / 100f;
             for (int i = channel; i < samples.Length; i += 2)
             {
@@ -182,6 +184,8 @@ namespace Clipper
                 if (filled == Hop)
                     Frame(strength);
             }
+            if (Neural.Ready)
+                (voice = voice ?? new Voice()).Process(samples, channel, Math.Min(1f, percent / 60f));
         }
     }
 }
