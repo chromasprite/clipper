@@ -27,6 +27,7 @@ namespace Clipper
     {
         public static readonly Note[] All =
         {
+            new Note(49, "31/12/2026", "Added a microphone test in Settings, Audio. It records 5 seconds using your current volume, auto level and noise suppression settings, then plays it back so you can hear exactly what your clips will sound like."),
             new Note(48, "31/12/2026", "Noise suppression now catches keyboard clicks and other sharp sounds, and cuts them by roughly 25 dB while your voice stays the same."),
             new Note(47, "31/12/2026", "Noise suppression is much stronger. It now also quiets the mic between words, so steady background noise is far less audible when you are not talking."),
             new Note(46, "30/12/2026", "New microphone noise suppression slider in Settings, Audio. It removes steady background noise like fans and hiss from your mic. Set it to 0% to turn it off.", "It adds about 10 milliseconds of delay to the mic only, which you will not notice."),

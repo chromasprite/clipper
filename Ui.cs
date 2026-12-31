@@ -1751,6 +1751,7 @@ namespace Clipper
             var micVolume = new Slider(settings.MicVolume, 0, 400, 5, "%");
             var micAuto = new Toggle(settings.MicAuto);
             var micClean = new Slider(settings.MicClean, 0, 100, 5, "%");
+            bool testing = false;
             string output = settings.Output;
             string microphone = settings.Microphone;
             var muted = new HashSet<string>(settings.Muted.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries), StringComparer.OrdinalIgnoreCase);
@@ -1844,6 +1845,30 @@ namespace Clipper
                 add("Microphone volume", micVolume);
                 add("Auto mic level", micAuto);
                 add("Mic noise suppression", micClean);
+                Pill test = null;
+                test = new Pill("Record a 5 s test", 260, () =>
+                {
+                    if (testing)
+                        return;
+                    testing = true;
+                    test.Text = "Speak now...";
+                    ThreadPool.QueueUserWorkItem(state =>
+                    {
+                        string result = "Test again";
+                        try
+                        {
+                            Mixer.Test(microphone, () => micVolume.Value, () => micAuto.Checked, () => micClean.Value, level => BeginInvoke((Action)(() => test.Text = level < 0 ? "Playing back..." : "Speak now  [" + new string('#', level / 10) + new string('-', 10 - level / 10) + "]")));
+                        }
+                        catch (Exception error)
+                        {
+                            global::Clipper.Log.Add("Microphone test failed: " + error.Message);
+                            result = "Could not use the microphone";
+                        }
+                        try { BeginInvoke((Action)(() => { testing = false; test.Text = result; })); }
+                        catch (Exception) { }
+                    });
+                }) { BackColor = Theme.Surface };
+                add("Test microphone", test);
                 add("Audio delay", delay);
                 List<string> apps = new List<string> { "Discord", "Spotify" };
                 try { apps.AddRange(Mixer.Apps()); }

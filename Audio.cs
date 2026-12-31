@@ -468,6 +468,53 @@ namespace Clipper
             catch (Exception error) { Log.Add("Sound unavailable: " + error.Message); }
         }
 
+        public static void Test(string id, Func<int> volume, Func<bool> leveled, Func<int> cleaned, Action<int> level)
+        {
+            MemoryStream recorded = new MemoryStream();
+            using (Source source = Source.Device(Find(id, 1), false, volume, leveled, cleaned))
+            {
+                Stopwatch clock = Stopwatch.StartNew();
+                int[] mix = new int[960];
+                long written = 0;
+                while (clock.ElapsedMilliseconds < 5100)
+                {
+                    source.Read(clock.ElapsedMilliseconds * 48 - written);
+                    for (; (clock.ElapsedMilliseconds - 100) * 48 - written >= 480; written += 480)
+                    {
+                        Array.Clear(mix, 0, mix.Length);
+                        source.Mix(mix);
+                        float peak = mix.Max(sample => Math.Abs(sample)), scale = peak > 30000 ? 30000f / peak : 1;
+                        foreach (int sample in mix)
+                        {
+                            short value = (short)(sample * scale);
+                            recorded.WriteByte((byte)value);
+                            recorded.WriteByte((byte)(value >> 8));
+                        }
+                        level((int)Math.Min(100, peak * scale / 327.68f));
+                    }
+                    Thread.Sleep(20);
+                }
+            }
+            MemoryStream wave = new MemoryStream();
+            BinaryWriter writer = new BinaryWriter(wave);
+            writer.Write("RIFF".ToCharArray());
+            writer.Write(36 + (int)recorded.Length);
+            writer.Write("WAVEfmt ".ToCharArray());
+            writer.Write(16);
+            writer.Write((short)1);
+            writer.Write((short)2);
+            writer.Write(48000);
+            writer.Write(192000);
+            writer.Write((short)4);
+            writer.Write((short)16);
+            writer.Write("data".ToCharArray());
+            writer.Write((int)recorded.Length);
+            writer.Write(recorded.ToArray());
+            wave.Position = 0;
+            level(-1);
+            new System.Media.SoundPlayer(wave).PlaySync();
+        }
+
         public static void Run(Process target, Settings settings)
         {
             Thread.CurrentThread.Priority = ThreadPriority.Highest;
