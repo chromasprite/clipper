@@ -10,8 +10,8 @@ namespace Clipper
 
         float[] last = new float[Hop], fresh = new float[Hop], tail = new float[Hop], ready = new float[Hop * 2];
         float[] real = new float[Size], imaginary = new float[Size], smooth = new float[Bins], noise = new float[Bins], gain = new float[Bins], raw = new float[Bins];
-        int filled, head, count = Hop, frames, hold;
-        float gate = 1;
+        int filled, head, count = Hop, frames, hold, echo;
+        float gate = 1, before, spike;
 
         static Denoiser()
         {
@@ -45,7 +45,10 @@ namespace Clipper
             count = Hop;
             frames = 0;
             hold = 0;
+            echo = 0;
             gate = 1;
+            before = 0;
+            spike = 0;
         }
 
         public Denoiser()
@@ -103,18 +106,37 @@ namespace Clipper
                 raw[k] = power < 1e-12f ? floor : Math.Max(floor, 1 - over * 1.5f * noise[k] / power);
             }
             frames++;
-            float heard = 0, quiet = 0;
-            for (int k = 3; k < 90; k++)
+            float low = 0, lowQuiet = 0, total = 0, totalQuiet = 0;
+            for (int k = 1; k < 140; k++)
             {
-                heard += real[k] * real[k] + imaginary[k] * imaginary[k];
-                quiet += noise[k];
+                float power = real[k] * real[k] + imaginary[k] * imaginary[k];
+                total += power;
+                totalQuiet += noise[k];
+                if (k < 12)
+                {
+                    low += power;
+                    lowQuiet += noise[k];
+                }
             }
-            if (heard > quiet * 3.5f)
+            bool click = false;
+            if (total > before * 4 && total > totalQuiet * 8)
+            {
+                click = true;
+                spike = total;
+                echo = 3;
+            }
+            else if (echo > 0)
+            {
+                echo--;
+                click = echo > 0 || total < spike * 0.3f;
+            }
+            before = total;
+            if (low > lowQuiet * 5 && !click)
                 hold = 25;
             else if (hold > 0)
                 hold--;
-            float shut = (float)Math.Pow(10, -1.75 * strength);
-            gate = hold > 0 ? 1 : gate * 0.85f + shut * 0.15f;
+            float shut = (float)Math.Pow(10, -1.75 * strength), thud = click ? (float)Math.Pow(10, -3 * strength) : 1;
+            gate = (hold > 0 ? 1 : gate * 0.85f + shut * 0.15f) * thud;
             for (int k = 0; k < Bins; k++)
             {
                 float wanted = (raw[Math.Max(0, k - 1)] + 2 * raw[k] + raw[Math.Min(Bins - 1, k + 1)]) / 4;

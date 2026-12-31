@@ -27,6 +27,7 @@ namespace Clipper
     {
         public static readonly Note[] All =
         {
+            new Note(48, "31/12/2026", "Noise suppression now catches keyboard clicks and other sharp sounds, and cuts them by roughly 25 dB while your voice stays the same."),
             new Note(47, "31/12/2026", "Noise suppression is much stronger. It now also quiets the mic between words, so steady background noise is far less audible when you are not talking."),
             new Note(46, "30/12/2026", "New microphone noise suppression slider in Settings, Audio. It removes steady background noise like fans and hiss from your mic. Set it to 0% to turn it off.", "It adds about 10 milliseconds of delay to the mic only, which you will not notice."),
             new Note(45, "30/12/2026", "Added this patch notes page. It lists every update, newest first, and opens by itself the first time you start a new version.", "Click the version number at the top right to open it any time."),
