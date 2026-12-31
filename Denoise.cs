@@ -10,7 +10,8 @@ namespace Clipper
 
         float[] last = new float[Hop], fresh = new float[Hop], tail = new float[Hop], ready = new float[Hop * 2];
         float[] real = new float[Size], imaginary = new float[Size], smooth = new float[Bins], noise = new float[Bins], gain = new float[Bins], raw = new float[Bins];
-        int filled, head, count = Hop, frames;
+        int filled, head, count = Hop, frames, hold;
+        float gate = 1;
 
         static Denoiser()
         {
@@ -43,6 +44,8 @@ namespace Clipper
             head = 0;
             count = Hop;
             frames = 0;
+            hold = 0;
+            gate = 1;
         }
 
         public Denoiser()
@@ -100,12 +103,24 @@ namespace Clipper
                 raw[k] = power < 1e-12f ? floor : Math.Max(floor, 1 - over * 1.5f * noise[k] / power);
             }
             frames++;
+            float heard = 0, quiet = 0;
+            for (int k = 3; k < 90; k++)
+            {
+                heard += real[k] * real[k] + imaginary[k] * imaginary[k];
+                quiet += noise[k];
+            }
+            if (heard > quiet * 3.5f)
+                hold = 25;
+            else if (hold > 0)
+                hold--;
+            float shut = (float)Math.Pow(10, -1.75 * strength);
+            gate = hold > 0 ? 1 : gate * 0.85f + shut * 0.15f;
             for (int k = 0; k < Bins; k++)
             {
                 float wanted = (raw[Math.Max(0, k - 1)] + 2 * raw[k] + raw[Math.Min(Bins - 1, k + 1)]) / 4;
                 gain[k] = wanted > gain[k] ? wanted : gain[k] * 0.5f + wanted * 0.5f;
-                real[k] *= gain[k];
-                imaginary[k] *= gain[k];
+                real[k] *= gain[k] * gate;
+                imaginary[k] *= gain[k] * gate;
                 if (k > 0 && k < Size / 2)
                 {
                     real[Size - k] = real[k];
